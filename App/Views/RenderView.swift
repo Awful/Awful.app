@@ -658,6 +658,8 @@ extension RenderView {
         /// - Parameter frame: The link element's frame expressed in the render view's coordinate system.
         case spoiledVideo(frame: CGRect, url: URL)
         
+        case avatar(userID: String)
+        
         case unspoiledLink
     }
 
@@ -720,7 +722,17 @@ extension RenderView {
                 .flatMap(CGRect.init(renderViewMessage:))
                 .map(self.convertToRenderView(webDocumentRect:))
             let location = (result["postContainerElement"] as? String).flatMap(LocationWithinPost.init(rawValue:))
-            interesting.append(.spoiledImage(title: title, url: imageURL, frame: frame, location: location))
+            
+            if let userID = result["userID"] as? String {
+                interesting.append(.avatar(userID: userID))
+            }
+
+            interesting.append(.spoiledImage(
+                title: title,
+                url: imageURL,
+                frame: frame,
+                location: location
+            ))
         }
 
         if
