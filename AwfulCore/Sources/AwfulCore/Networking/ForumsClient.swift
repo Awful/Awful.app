@@ -800,6 +800,7 @@ public final class ForumsClient {
 
     /**
      - Parameter formData: A `PostNewThreadFormData` returned by `previewOriginalPostForThread(in:bbcode:)`.
+     - Parameter subject: The thread title. Smart punctuation is replaced with plain equivalents, as the Forums reject it in thread titles.
      - Parameter pollOptionCount: How many options the poll should start with, or nil for no poll.
        Note that asking for a poll makes the forums serve up a second form (see `pollForm` on the
        result); the thread itself is live either way.
@@ -818,6 +819,7 @@ public final class ForumsClient {
               let mainContext = managedObjectContext
         else { throw Error.missingManagedObjectContext }
 
+        let subject = subject.replacingSmartPunctuation()
         let form = SubmittableForm(formData.form)
         try form.enter(text: subject, for: "subject")
         try form.clearText(for: "message")
@@ -2513,6 +2515,7 @@ public final class ForumsClient {
     /**
      - Parameters:
         - to: The intended recipient's username. (Requiring a `User` would be unhelpful as the username is typed in and may not actually exist.)
+        - subject: Smart punctuation is replaced with plain equivalents, as it is for thread titles.
         - regarding: Should be `nil` if `forwarding` parameter is non-`nil`.
         - forwarding: Should be `nil` if `regarding` is non-`nil`.
      */
@@ -2526,7 +2529,7 @@ public final class ForumsClient {
         let threadTagID: String = await threadTag?.onOwnContext { $0.threadTagID } ?? "0"
         var parameters: Dictionary<String, Any> = [
             "touser": username,
-            "title": subject,
+            "title": subject.replacingSmartPunctuation(),
             "iconid": threadTagID,
             "message": bbcode,
             "action": "dosend",

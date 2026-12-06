@@ -232,6 +232,7 @@
 		2DA10C0A2F1A2B3C00DE01AC /* PostLinkRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA10C0B2F1A2B3C00DE01AC /* PostLinkRouteTests.swift */; };
 		2DA10C032F1A2B3C00DE01AA /* UnpopStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA10C042F1A2B3C00DE01AA /* UnpopStackTests.swift */; };
 		2DA10C052F1A2B3C00DE01AA /* NavigationControllerNilShowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA10C062F1A2B3C00DE01AA /* NavigationControllerNilShowTests.swift */; };
+		4E7A2C1B9D3F5A6B8C0D1E30 /* ComposeFieldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7A2C1B9D3F5A6B8C0D1E2F /* ComposeFieldTests.swift */; };
 		2DA10C062F1A2B3C00DE01AB /* UITextViewReplaceSelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA10C052F1A2B3C00DE01AB /* UITextViewReplaceSelectionTests.swift */; };
 		2DA10C072F1A2B3C00DE01AA /* CopyURLActivityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA10C082F1A2B3C00DE01AA /* CopyURLActivityTests.swift */; };
 		2DA10C082F1A2B3C00DE01AB /* UITextViewInsertAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2DA10C072F1A2B3C00DE01AB /* UITextViewInsertAttachmentTests.swift */; };
@@ -632,6 +633,7 @@
 		2DA10C012F1A2B3C00DE01AA /* PostLocator.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PostLocator.swift; sourceTree = "<group>"; };
 		2DA10C0B2F1A2B3C00DE01AC /* PostLinkRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PostLinkRouteTests.swift; sourceTree = "<group>"; };
 		2DA10C042F1A2B3C00DE01AA /* UnpopStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnpopStackTests.swift; sourceTree = "<group>"; };
+		4E7A2C1B9D3F5A6B8C0D1E2F /* ComposeFieldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeFieldTests.swift; sourceTree = "<group>"; };
 		2DA10C052F1A2B3C00DE01AB /* UITextViewReplaceSelectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITextViewReplaceSelectionTests.swift; sourceTree = "<group>"; };
 		2DA10C062F1A2B3C00DE01AA /* NavigationControllerNilShowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationControllerNilShowTests.swift; sourceTree = "<group>"; };
 		2DA10C072F1A2B3C00DE01AB /* UITextViewInsertAttachmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITextViewInsertAttachmentTests.swift; sourceTree = "<group>"; };
@@ -1165,6 +1167,7 @@
 				2DA10C042F1A2B3C00DE01AA /* UnpopStackTests.swift */,
 				2DA10C062F1A2B3C00DE01AA /* NavigationControllerNilShowTests.swift */,
 				2DA10C082F1A2B3C00DE01AA /* CopyURLActivityTests.swift */,
+				4E7A2C1B9D3F5A6B8C0D1E2F /* ComposeFieldTests.swift */,
 				2DA10C052F1A2B3C00DE01AB /* UITextViewReplaceSelectionTests.swift */,
 				2DA10C072F1A2B3C00DE01AB /* UITextViewInsertAttachmentTests.swift */,
 				151849D71B0D0779E5149DC0 /* NavigationTitleLabelTests.swift */,
@@ -1876,6 +1879,7 @@
 				2DA10C032F1A2B3C00DE01AA /* UnpopStackTests.swift in Sources */,
 				2DA10C052F1A2B3C00DE01AA /* NavigationControllerNilShowTests.swift in Sources */,
 				2DA10C072F1A2B3C00DE01AA /* CopyURLActivityTests.swift in Sources */,
+				4E7A2C1B9D3F5A6B8C0D1E30 /* ComposeFieldTests.swift in Sources */,
 				2DA10C062F1A2B3C00DE01AB /* UITextViewReplaceSelectionTests.swift in Sources */,
 				2DA10C082F1A2B3C00DE01AB /* UITextViewInsertAttachmentTests.swift in Sources */,
 				C9261E5C8C523DB50D99AC72 /* NavigationTitleLabelTests.swift in Sources */,

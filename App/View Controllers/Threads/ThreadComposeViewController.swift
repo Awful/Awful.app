@@ -86,6 +86,7 @@ final class ThreadComposeViewController: ComposeTextViewController {
         
         fieldView = NewThreadFieldView(frame: CGRect(x: 0, y: 0, width: 0, height: 45))
         fieldView.subjectField.label.textColor = .gray
+        fieldView.subjectField.convertsSmartPunctuation = true
         fieldView.threadTagButton.addTarget(self, action: #selector(didTapThreadTagButton), for: .touchUpInside)
         fieldView.subjectField.textField.addTarget(self, action: #selector(subjectFieldDidChange), for: .editingChanged)
         customView = fieldView

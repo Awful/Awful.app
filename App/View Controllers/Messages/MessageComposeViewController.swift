@@ -28,6 +28,7 @@ final class MessageComposeViewController: ComposeTextViewController {
         let fieldView = NewPrivateMessageFieldView(frame: CGRect(x: 0, y: 0, width: 0, height: 88))
         fieldView.toField.label.textColor = .gray
         fieldView.subjectField.label.textColor = .gray
+        fieldView.subjectField.convertsSmartPunctuation = true
         fieldView.threadTagButton.addTarget(self, action: #selector(didTapThreadTagButton), for: .touchUpInside)
         fieldView.toField.textField.addTarget(self, action: #selector(toFieldDidChange), for: .editingChanged)
         fieldView.subjectField.textField.addTarget(self, action: #selector(subjectFieldDidChange), for: .editingChanged)
