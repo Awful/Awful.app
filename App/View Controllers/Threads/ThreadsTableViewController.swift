@@ -23,10 +23,6 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
     private var filterThreadTag: ThreadTag?
     let forum: Forum
     @FoilDefaultStorage(Settings.handoffEnabled) private var handoffEnabled
-    private var isRefreshing = false
-    private var latestPage = 0
-    private var loadMoreFooter: LoadMoreCollectionFooter?
-    private var loadTask: Task<Void, Never>?
     private let managedObjectContext: NSManagedObjectContext
     @FoilDefaultStorage(Settings.showThreadTags) private var showThreadTags
     @FoilDefaultStorage(Settings.forumThreadsSortedUnread) private var sortUnreadThreadsToTop
@@ -34,6 +30,12 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
 
     private lazy var multiplexer: ScrollViewDelegateMultiplexer = {
         return ScrollViewDelegateMultiplexer(scrollView: collectionView)
+    }()
+
+    private lazy var pager: ListPager = {
+        let pager = ListPager(collectionView: collectionView, multiplexer: multiplexer)
+        pager.delegate = self
+        return pager
     }()
 
     init(forum: Forum) {
@@ -67,6 +69,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
     private static func makeLayout(separatorLeadingInset: CGFloat, separatorColor: UIColor?) -> UICollectionViewLayout {
         var config = UICollectionLayoutListConfiguration(appearance: .plain)
         config.headerMode = .supplementary
+        config.footerMode = .supplementary
         config.headerTopPadding = 0
         config.backgroundColor = .clear
 
@@ -77,7 +80,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
         }
         config.separatorConfiguration = separatorConfig
 
-        return CollectionViewController.makeListLayout(using: config, pinSectionHeaders: false)
+        return CollectionViewController.makeListLayout(using: config, pinSectionHeaders: false, pinSectionFooters: false)
     }
 
     private func rebuildLayout() {
@@ -104,8 +107,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
                     self.headerStack.bottomAnchor.constraint(equalTo: header.bottomAnchor),
                 ])
             }
-            // Configure contents only (no layout invalidation) — this runs during a layout pass, so the
-            // fresh header measures the banner correctly on this pass.
+            // Configure contents only (no layout invalidation) — this runs during a layout pass, so the fresh header measures the banner correctly on this pass.
             self.configureArchivesBanner()
         }
     }
@@ -122,71 +124,21 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
             threadTagFilter: filter,
             managedObjectContext: managedObjectContext,
             collectionView: collectionView,
-            supplementaryViewProvider: { [weak self] cv, kind, indexPath in
-                guard let self, kind == UICollectionView.elementKindSectionHeader else { return nil }
-                return cv.dequeueConfiguredReusableSupplementary(using: self.headerRegistration, for: indexPath)
+            // The pager is captured by value so that it (and its footer registration) exists before the provider first runs: UIKit forbids creating a registration from inside a provider.
+            supplementaryViewProvider: { [weak self, pager] cv, kind, indexPath in
+                switch kind {
+                case UICollectionView.elementKindSectionHeader:
+                    guard let self else { return nil }
+                    return cv.dequeueConfiguredReusableSupplementary(using: self.headerRegistration, for: indexPath)
+                case UICollectionView.elementKindSectionFooter:
+                    return pager.dequeueFooter(for: indexPath)
+                default:
+                    return nil
+                }
             }
         )
         dataSource.delegate = self
         return dataSource
-    }
-
-    private func loadPage(_ page: Int) {
-        // Loading page 1 drops cached threads from later pages, so a load finishing out of
-        // order would remove rows another load just added. Only the newest load gets to finish.
-        loadTask?.cancel()
-        loadTask = Task {
-            do {
-                _ = try await ForumsClient.shared.listThreads(in: forum, tagged: filterThreadTag, page: page)
-                guard !Task.isCancelled else { return }
-
-                latestPage = page
-
-                enableLoadMore()
-
-                if filterThreadTag == nil {
-                    RefreshMinder.sharedMinder.didRefreshForum(forum)
-                } else {
-                    RefreshMinder.sharedMinder.didRefreshFilteredForum(forum)
-                }
-
-                // Announcements appear in all thread lists.
-                RefreshMinder.sharedMinder.didRefresh(.announcements)
-
-                updateComposeBarButtonItem()
-
-                // The load just refreshed ForumsClient's archives mirror; reflect it in the banner.
-                refreshArchivesBanner()
-            } catch {
-                guard !Task.isCancelled else { return }
-                let alert = UIAlertController(networkError: error)
-                present(alert, animated: true)
-            }
-
-            isRefreshing = false
-            stopAnimatingPullToRefresh()
-            loadMoreFooter?.didFinish()
-        }
-    }
-
-    private func enableLoadMore() {
-        guard loadMoreFooter == nil else { return }
-
-        loadMoreFooter = LoadMoreCollectionFooter(collectionView: collectionView, multiplexer: multiplexer, loadMore: { [weak self] _ in
-            guard let self = self else { return }
-            // The in-flight refresh stops the footer's spinner when it finishes.
-            guard !self.isRefreshing else { return }
-            self.loadPage(self.latestPage + 1)
-        })
-    }
-
-    /// The last page of this forum already cached, so load-more on a cached list continues from
-    /// there instead of refetching page 1, which would drop every later page out from under the user.
-    private func lastCachedPage() -> Int {
-        let request = AwfulThread.threadsFetchRequest(forum, sortedByUnread: false, filterThreadTag: filterThreadTag)
-        request.sortDescriptors = [NSSortDescriptor(key: #keyPath(AwfulThread.threadListPage), ascending: false)]
-        request.fetchLimit = 1
-        return (try? managedObjectContext.fetch(request))?.first.map { Int($0.threadListPage) } ?? 0
     }
 
     // MARK: View lifecycle
@@ -199,7 +151,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
         dataSource = makeDataSource()
         rebuildLayout()
 
-        pullToRefreshBlock = { [weak self] in self?.refresh() }
+        pullToRefreshBlock = { [weak self] in self?.pager.refresh() }
 
         $handoffEnabled
             .dropFirst()
@@ -224,10 +176,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
         }
         .store(in: &cancellables)
 
-        // When the archived timeframe is set/removed (from this list's banner or elsewhere), the
-        // thread list is now stale. Update the banner and reload the visible list right away. Every
-        // forum's refresh state is forgotten app-wide (see AppDelegate), so off-screen lists reload
-        // when revisited.
+        // When the archived timeframe is set/removed (from this list's banner or elsewhere), the thread list is now stale. Update the banner and reload the visible list right away. Every forum's refresh state is forgotten app-wide (see AppDelegate), so off-screen lists reload when revisited.
         NotificationCenter.default.publisher(for: ForumsClient.archivesTimeframeDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -235,7 +184,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
                 refreshArchivesBanner()
                 updateComposeBarButtonItem()
                 if visible {
-                    refresh()
+                    pager.refresh()
                 }
             }
             .store(in: &cancellables)
@@ -248,8 +197,6 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
 
         super.themeDidChange()
 
-        loadMoreFooter?.themeDidChange()
-
         updateFilterButton()
         probationBanner.apply(theme)
         refreshArchivesBanner()
@@ -259,10 +206,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
         super.viewDidAppear(animated)
 
         if collectionView.numberOfSections > 0, collectionView.numberOfItems(inSection: 0) > 0 {
-            if latestPage == 0 {
-                latestPage = lastCachedPage()
-            }
-            enableLoadMore()
+            pager.continueFromCachedPages()
             updateFilterButton()
         }
 
@@ -277,23 +221,14 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
             isTimeToRefresh = RefreshMinder.sharedMinder.shouldRefreshFilteredForum(forum)
         }
         if isTimeToRefresh || collectionView.numberOfSections == 0 || collectionView.numberOfItems(inSection: 0) == 0 {
-            refresh()
+            pager.refresh()
         }
     }
 
     // MARK: Actions
 
-    private func refresh() {
-        // A tab shortcut can ask at the same moment `viewDidAppear` decides the list is stale.
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        startAnimatingPullToRefresh()
-
-        loadPage(1)
-    }
-
     func refreshContent() {
-        refresh()
+        pager.refresh()
     }
 
     // MARK: Composition
@@ -336,7 +271,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
                 self.threadComposeViewController = nil
             } else if (composeTextViewController as? ThreadComposeViewController)?.submissionIsUnconfirmed == true {
                 // The thread may already exist; show the user the current list so they can tell before posting it again.
-                self.refresh()
+                self.pager.refresh()
             }
         }
     }
@@ -350,8 +285,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
         return button
     }()
 
-    /// A full-width maroon banner shown below the filter button when archives ("time machine") mode is
-    /// active. Tapping it reopens the archives sheet, pre-filled with the current timeframe.
+    /// A full-width maroon banner shown below the filter button when archives ("time machine") mode is active. Tapping it reopens the archives sheet, pre-filled with the current timeframe.
     private lazy var archivesBanner: UILabel = {
         let label = UILabel()
         label.textAlignment = .center
@@ -414,8 +348,7 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
 
     // MARK: Archives banner
 
-    /// Sets the banner's text, colors, and visibility from the current archives state. Does *not*
-    /// invalidate layout, so it's safe to call from the header-registration closure (during layout).
+    /// Sets the banner's text, colors, and visibility from the current archives state. Does *not* invalidate layout, so it's safe to call from the header-registration closure (during layout).
     private func configureArchivesBanner() {
         if let timeframe = ForumsClient.shared.currentArchivesTimeframe {
             archivesBanner.text = timeframe.bannerText
@@ -428,11 +361,18 @@ final class ThreadsTableViewController: CollectionViewController, ComposeTextVie
         archivesBanner.font = UIFont.preferredFontForTextStyle(.body, sizeAdjustment: -2.5, weight: .semibold)
     }
 
-    /// Reconfigures the banner and re-measures the self-sizing header (for state/theme changes that
-    /// happen while the header is already on screen).
+    /// Everything about the archives banner that determines how tall the header is.
+    private var archivesBannerSizingInputs: (isHidden: Bool, text: String?, font: UIFont?) {
+        (archivesBanner.isHidden, archivesBanner.text, archivesBanner.font)
+    }
+
+    /// Reconfigures the banner and, if that changes its size, re-measures the self-sizing header (for state/theme changes that happen while the header is already on screen).
+    ///
+    /// This runs after every page load, and invalidating the layout discards every measured cell height, which shifts the list under a user who has scrolled down. So the layout is left alone unless the banner's size actually changed.
     private func refreshArchivesBanner() {
+        let oldSizingInputs = archivesBannerSizingInputs
         configureArchivesBanner()
-        if isViewLoaded {
+        if isViewLoaded, archivesBannerSizingInputs != oldSizingInputs {
             collectionView.collectionViewLayout.invalidateLayout()
         }
     }
@@ -531,5 +471,47 @@ extension ThreadsTableViewController {
     ) -> UIContextMenuConfiguration? {
         guard let thread = dataSource?.thread(at: indexPath) else { return nil }
         return .makeFromThreadList(for: thread, presenter: self)
+    }
+}
+
+extension ThreadsTableViewController: ListPagerDelegate {
+    func listPager(_ pager: ListPager, fetchPage page: Int) async throws -> Bool {
+        _ = try await ForumsClient.shared.listThreads(in: forum, tagged: filterThreadTag, page: page)
+        return true
+    }
+
+    func lastCachedPage(for pager: ListPager) -> Int {
+        let request = AwfulThread.threadsFetchRequest(forum, sortedByUnread: false, filterThreadTag: filterThreadTag)
+        request.sortDescriptors = [NSSortDescriptor(key: #keyPath(AwfulThread.threadListPage), ascending: false)]
+        request.fetchLimit = 1
+        return (try? managedObjectContext.fetch(request))?.first.map { Int($0.threadListPage) } ?? 0
+    }
+
+    func listPagerDidBeginRefreshing(_ pager: ListPager) {
+        startAnimatingPullToRefresh()
+    }
+
+    func listPager(_ pager: ListPager, didLoadPage page: Int) {
+        if filterThreadTag == nil {
+            RefreshMinder.sharedMinder.didRefreshForum(forum)
+        } else {
+            RefreshMinder.sharedMinder.didRefreshFilteredForum(forum)
+        }
+
+        // Announcements appear in all thread lists.
+        RefreshMinder.sharedMinder.didRefresh(.announcements)
+
+        updateComposeBarButtonItem()
+
+        // The load just refreshed ForumsClient's archives mirror; reflect it in the banner.
+        refreshArchivesBanner()
+    }
+
+    func listPager(_ pager: ListPager, didFailToLoadPageWithError error: Error) {
+        present(UIAlertController(networkError: error), animated: true)
+    }
+
+    func listPagerDidFinishLoading(_ pager: ListPager) {
+        stopAnimatingPullToRefresh()
     }
 }

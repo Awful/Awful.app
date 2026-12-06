@@ -158,8 +158,7 @@ open class CollectionViewController: UICollectionViewController, Themeable, Navi
         return Theme.defaultTheme()
     }
 
-    /// Whether the view controller is currently visible (i.e. has received
-    /// `viewDidAppear()` without having subsequently received `viewDidDisappear()`).
+    /// Whether the view controller is currently visible (i.e. has received `viewDidAppear()` without having subsequently received `viewDidDisappear()`).
     public private(set) var visible = false
 
     /// A block to call when the collection is pulled down to refresh. If nil, no refresh control is shown.
@@ -217,12 +216,7 @@ open class CollectionViewController: UICollectionViewController, Themeable, Navi
 
         super.viewDidLoad()
 
-        // iOS 26 sidebar contexts apply default 8pt directional layout margins
-        // on the collection view. Combined with the ~13pt section content inset
-        // baked into UICollectionLayoutListConfiguration, this leaves a visible
-        // gap on the column's leading edge. Zero the margins here; subclasses
-        // that build their layout via `makeListLayout(using:)` get the matching
-        // section.contentInsets bypass automatically.
+        // iOS 26 sidebar contexts apply default 8pt directional layout margins on the collection view. Combined with the ~13pt section content inset baked into UICollectionLayoutListConfiguration, this leaves a visible gap on the column's leading edge. Zero the margins here; subclasses that build their layout via `makeListLayout(using:)` get the matching section.contentInsets bypass automatically.
         collectionView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
         collectionView.preservesSuperviewLayoutMargins = false
 
@@ -235,17 +229,14 @@ open class CollectionViewController: UICollectionViewController, Themeable, Navi
         viewIsLoading = false
     }
 
-    /// Build a list-style compositional layout that bypasses iOS 26's automatic
-    /// ~13pt section content inset on sidebar contexts. Use this in place of
-    /// `UICollectionViewCompositionalLayout.list(using:)` for every list-based
-    /// collection view in the app — it is the only thing that lets cells span
-    /// the column's full width on iPad sidebars and Designed-for-iPad-on-Mac.
+    /// Build a list-style compositional layout that bypasses iOS 26's automatic ~13pt section content inset on sidebar contexts. Use this in place of `UICollectionViewCompositionalLayout.list(using:)` for every list-based collection view in the app — it is the only thing that lets cells span the column's full width on iPad sidebars and Designed-for-iPad-on-Mac.
     ///
-    /// - Parameter pinSectionHeaders: If `false`, section header supplementary
-    ///   items scroll away with the content instead of sticking to the top.
+    /// - Parameter pinSectionHeaders: If `false`, section header supplementary items scroll away with the content instead of sticking to the top.
+    /// - Parameter pinSectionFooters: If `false`, section footer supplementary items sit after the section's last item instead of sticking to the bottom.
     public static func makeListLayout(
         using listConfig: UICollectionLayoutListConfiguration,
-        pinSectionHeaders: Bool = true
+        pinSectionHeaders: Bool = true,
+        pinSectionFooters: Bool = true
     ) -> UICollectionViewCompositionalLayout {
         let layoutConfig = UICollectionViewCompositionalLayoutConfiguration()
         layoutConfig.contentInsetsReference = .none
@@ -253,9 +244,13 @@ open class CollectionViewController: UICollectionViewController, Themeable, Navi
             sectionProvider: { _, layoutEnvironment in
                 let section = NSCollectionLayoutSection.list(using: listConfig, layoutEnvironment: layoutEnvironment)
                 section.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
-                if !pinSectionHeaders {
-                    for item in section.boundarySupplementaryItems where item.elementKind == UICollectionView.elementKindSectionHeader {
+                for item in section.boundarySupplementaryItems {
+                    switch item.elementKind {
+                    case UICollectionView.elementKindSectionHeader where !pinSectionHeaders,
+                         UICollectionView.elementKindSectionFooter where !pinSectionFooters:
                         item.pinToVisibleBounds = false
+                    default:
+                        break
                     }
                 }
                 return section
@@ -309,8 +304,7 @@ open class CollectionViewController: UICollectionViewController, Themeable, Navi
     open override func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // Update navigation bar tint for iOS 26+ dynamic colors
         if #available(iOS 26.0, *), LiquidGlass.usesGlassNavigationBar {
-            // Skip programmatic offset changes (e.g. pull-to-refresh) that can
-            // briefly appear "fully scrolled" and flip the nav bar to transparent.
+            // Skip programmatic offset changes (e.g. pull-to-refresh) that can briefly appear "fully scrolled" and flip the nav bar to transparent.
             guard scrollView.isDragging || scrollView.isDecelerating else {
                 return
             }
@@ -461,13 +455,11 @@ open class HostedCollectionViewController: UIViewController, Themeable, Navigati
 
         super.viewDidLoad()
 
-        // iOS 26 sidebar contexts apply default 8pt directional layout margins,
-        // matching the fix in CollectionViewController. See its comment for why.
+        // iOS 26 sidebar contexts apply default 8pt directional layout margins, matching the fix in CollectionViewController. See its comment for why.
         collectionView.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0)
         collectionView.preservesSuperviewLayoutMargins = false
 
-        // Default delegate is the VC. Subclasses using a delegate multiplexer
-        // will overwrite this when their lazy multiplexer initializes.
+        // Default delegate is the VC. Subclasses using a delegate multiplexer will overwrite this when their lazy multiplexer initializes.
         collectionView.delegate = self
 
         if pullToRefreshBlock != nil {
@@ -520,8 +512,7 @@ open class HostedCollectionViewController: UIViewController, Themeable, Navigati
 
 extension HostedCollectionViewController: UICollectionViewDelegate {
     open func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        // Update navigation bar tint for iOS 26+ dynamic colors. Same logic as
-        // CollectionViewController.
+        // Update navigation bar tint for iOS 26+ dynamic colors. Same logic as CollectionViewController.
         if #available(iOS 26.0, *), LiquidGlass.usesGlassNavigationBar {
             guard scrollView.isDragging || scrollView.isDecelerating else { return }
 

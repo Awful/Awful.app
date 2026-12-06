@@ -321,9 +321,7 @@ private class FilterMenuViewController: UIViewController {
 
         let containerX = max(16, min(sourceRect.maxX - Layout.containerWidth, view.bounds.width - Layout.containerWidth - 16))
 
-        // Anchor just below the source button. If there's not enough room, flip
-        // above. The presented modal has no navigationController, so don't fall
-        // back to a hardcoded nav-bar-bottom — that produces a large dead zone.
+        // Anchor just below the source button. If there's not enough room, flip above. The presented modal has no navigationController, so don't fall back to a hardcoded nav-bar-bottom — that produces a large dead zone.
         let containerY = sourceRect.maxY + 8
         let finalY = (containerY + Layout.containerHeight > view.bounds.height - 44)
             ? max(view.safeAreaInsets.top + 8, sourceRect.minY - Layout.containerHeight - 8)
@@ -584,10 +582,6 @@ final class BookmarksTableViewController: HostedCollectionViewController {
     private var dataSource: ThreadListDataSource?
     @FoilDefaultStorage(Settings.enableHaptics) private var enableHaptics
     @FoilDefaultStorage(Settings.handoffEnabled) private var handoffEnabled
-    private var isRefreshing = false
-    private var latestPage = 0
-    private var loadMoreFooter: LoadMoreCollectionFooter?
-    private var loadTask: Task<Void, Never>?
     private let managedObjectContext: NSManagedObjectContext
     @FoilDefaultStorage(Settings.showThreadTags) private var showThreadTags
     @FoilDefaultStorage(Settings.bookmarksSortedUnread) private var sortUnreadToTop
@@ -639,8 +633,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
     private var filterButtonView: UIButton?
     private var searchButton: UIBarButtonItem!
     private var searchButtonView: UIButton?
-    /// The bar text colour baked into the image buttons while the bar rests at the top (see
-    /// NavigationBarScrollTransitioning); nil once scrolled.
+    /// The bar text colour baked into the image buttons while the bar rests at the top (see NavigationBarScrollTransitioning); nil once scrolled.
     private var glassGlyphColor: UIColor?
     private lazy var editBarButton = EditBarButton(for: self)
 
@@ -656,10 +649,16 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         return ScrollViewDelegateMultiplexer(scrollView: collectionView)
     }()
 
+    private lazy var pager: ListPager = {
+        let pager = ListPager(collectionView: collectionView, multiplexer: multiplexer)
+        pager.delegate = self
+        return pager
+    }()
+
     init(managedObjectContext: NSManagedObjectContext) {
         self.managedObjectContext = managedObjectContext
 
-        super.init(collectionViewLayout: BookmarksTableViewController.makeLayout(separatorLeadingInset: 0, separatorColor: nil))
+        super.init(collectionViewLayout: CollectionViewController.makeListLayout(using: BookmarksTableViewController.makeListConfiguration(separatorLeadingInset: 0, separatorColor: nil), pinSectionFooters: false))
 
         title = LocalizedString("bookmarks.title")
 
@@ -682,12 +681,8 @@ final class BookmarksTableViewController: HostedCollectionViewController {
            barButtonItemsAreForPadSidebar,
            let filterHosting = filterButton.customView,
            let searchHosting = searchButton.customView {
-            // Combine the two right-side icons into a single customView so
-            // UINavigationBar's inter-item spacing doesn't apply between
-            // them — they end up crowded together with only the HStack
-            // spacing in between, giving the title more room.
-            // The spacing matches the sidebar's trailing cluster, which
-            // absorbs this stack when the toggle is shown.
+            // Combine the two right-side icons into a single customView so UINavigationBar's inter-item spacing doesn't apply between them — they end up crowded together with only the HStack spacing in between, giving the title more room.
+            // The spacing matches the sidebar's trailing cluster, which absorbs this stack when the toggle is shown.
             let stack = UIStackView(arrangedSubviews: [searchHosting, filterHosting])
             stack.axis = .horizontal
             stack.spacing = NavigationController.sidebarClusterSpacing
@@ -700,8 +695,9 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         }
     }
 
-    private static func makeLayout(separatorLeadingInset: CGFloat, separatorColor: UIColor?) -> UICollectionViewLayout {
+    private static func makeListConfiguration(separatorLeadingInset: CGFloat, separatorColor: UIColor?) -> UICollectionLayoutListConfiguration {
         var config = UICollectionLayoutListConfiguration(appearance: .plain)
+        config.footerMode = .supplementary
         config.backgroundColor = .clear
 
         var separatorConfig = UIListSeparatorConfiguration(listAppearance: .plain)
@@ -711,21 +707,12 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         }
         config.separatorConfiguration = separatorConfig
 
-        return CollectionViewController.makeListLayout(using: config)
+        return config
     }
 
     private func rebuildLayout() {
         let inset = ThreadListCell.separatorLeftInset(showsTagAndRating: showThreadTags, inTableWithWidth: collectionView.bounds.width, traitCollection: traitCollection)
-
-        var config = UICollectionLayoutListConfiguration(appearance: .plain)
-        config.backgroundColor = .clear
-
-        var separatorConfig = UIListSeparatorConfiguration(listAppearance: .plain)
-        separatorConfig.bottomSeparatorInsets = NSDirectionalEdgeInsets(top: 0, leading: inset, bottom: 0, trailing: 0)
-        if let color = theme[uicolor: "listSeparatorColor"] {
-            separatorConfig.color = color
-        }
-        config.separatorConfiguration = separatorConfig
+        var config = BookmarksTableViewController.makeListConfiguration(separatorLeadingInset: inset, separatorColor: theme[uicolor: "listSeparatorColor"])
 
         config.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath in
             guard let self, self.collectionView.isEditing else { return nil }
@@ -743,7 +730,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
             return configuration
         }
 
-        let layout = CollectionViewController.makeListLayout(using: config)
+        let layout = CollectionViewController.makeListLayout(using: config, pinSectionFooters: false)
         collectionView.setCollectionViewLayout(layout, animated: false)
     }
 
@@ -753,10 +740,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         if #available(iOS 26.0, *),
            forPadSidebar,
            let image = UIImage(systemName: "line.3.horizontal.decrease") {
-            // iPad sidebar on iOS 26 renders bar buttons inside a glass panel,
-            // which tints UIButton images via vibrancy. Use the SwiftUI
-            // `.glassEffect(.identity)` path to bypass that compositing so
-            // the theme's navigationBarTextColor is preserved.
+            // iPad sidebar on iOS 26 renders bar buttons inside a glass panel, which tints UIButton images via vibrancy. Use the SwiftUI `.glassEffect(.identity)` path to bypass that compositing so the theme's navigationBarTextColor is preserved.
             let hosting = NavigationController.makeSidebarImageHostingView(
                 image: image,
                 accessibilityLabel: label,
@@ -917,8 +901,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
 
         let isFilterMenuOpen = filterPopoverController != nil
 
-        // The iOS 26 paths — glass on, or the iPad sidebar's hosting views with glass reduced —
-        // show an active filter/search by dimming; the classic path recolors instead.
+        // The iOS 26 paths — glass on, or the iPad sidebar's hosting views with glass reduced — show an active filter/search by dimming; the classic path recolors instead.
         let dimsActiveButtons = LiquidGlass.isEnabled || barButtonItemsAreForPadSidebar
         let filterAlpha: CGFloat = dimsActiveButtons && (isFilterActive || isFilterMenuOpen) ? 0.5 : 1.0
         let searchAlpha: CGFloat = dimsActiveButtons && isSearchVisible ? 0.5 : 1.0
@@ -989,78 +972,15 @@ final class BookmarksTableViewController: HostedCollectionViewController {
             filter: currentFilter,
             managedObjectContext: managedObjectContext,
             collectionView: collectionView,
-            supplementaryViewProvider: { _, _, _ in nil }
+            // The pager is captured by value so that it (and its footer registration) exists before the provider first runs: UIKit forbids creating a registration from inside a provider.
+            supplementaryViewProvider: { [pager] _, kind, indexPath in
+                guard kind == UICollectionView.elementKindSectionFooter else { return nil }
+                return pager.dequeueFooter(for: indexPath)
+            }
         )
         dataSource.delegate = self
         dataSource.deletionDelegate = self
         return dataSource
-    }
-
-    private func loadPage(page: Int) {
-        if enableHaptics {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        }
-        // Loading a page drops cached bookmarks from later pages, so a load finishing out of
-        // order would remove rows another load just added. Only the newest load gets to finish.
-        loadTask?.cancel()
-        loadTask = Task {
-            do {
-                let threads = try await ForumsClient.shared.listBookmarkedThreads(page: page)
-                guard !Task.isCancelled else { return }
-                latestPage = page
-                RefreshMinder.sharedMinder.didRefresh(.bookmarks)
-                RefreshMinder.sharedMinder.didRefresh(.announcements)
-
-                await MainActor.run {
-                    isRefreshing = false
-                    stopAnimatingPullToRefresh()
-
-                    if threads.count >= 40 {
-                        enableLoadMore()
-                    } else {
-                        disableLoadMore()
-                    }
-
-                    loadMoreFooter?.didFinish()
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    if visible {
-                        let alert = UIAlertController(networkError: error)
-                        present(alert, animated: true)
-                    }
-                    isRefreshing = false
-                    stopAnimatingPullToRefresh()
-                    loadMoreFooter?.didFinish()
-                }
-            }
-        }
-    }
-
-    private func enableLoadMore() {
-        guard loadMoreFooter == nil else { return }
-
-        loadMoreFooter = LoadMoreCollectionFooter(collectionView: collectionView, multiplexer: multiplexer, loadMore: { [weak self] _ in
-            guard let self = self else { return }
-            // The in-flight refresh stops the footer's spinner when it finishes.
-            guard !self.isRefreshing else { return }
-            self.loadPage(page: self.latestPage + 1)
-        })
-    }
-
-    /// The last bookmarks page already cached, so load-more after a relaunch continues from there
-    /// instead of refetching page 1, which would drop every later page out from under the user.
-    private func lastCachedPage() -> Int {
-        let request = AwfulThread.bookmarksFetchRequest(false)
-        request.sortDescriptors = [NSSortDescriptor(key: #keyPath(AwfulThread.bookmarkListPage), ascending: false)]
-        request.fetchLimit = 1
-        return (try? managedObjectContext.fetch(request))?.first.map { Int($0.bookmarkListPage) } ?? 0
-    }
-
-    private func disableLoadMore() {
-        loadMoreFooter?.removeFromCollectionView()
-        loadMoreFooter = nil
     }
 
     // MARK: View lifecycle
@@ -1073,14 +993,8 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         //       ├── probationBanner (hidden unless on probation)
         //       └── searchBarContainer (height 0 when hidden, 52 when shown)
         //           └── searchBar
-        // Hosting the search bar OUTSIDE the collection view sidesteps UIKit's
-        // `_resignOrRebaseFirstResponderViewWithIndexPathMapping`, which silently
-        // resigns first responder on supplementary views during every snapshot
-        // apply (UIKit only protects cells, not supplementary views).
-        // The collection view is pinned to the view's top (not the safe area) so its
-        // content underlaps the translucent iOS 26 navigation bar, making the bar's
-        // scrolled-state transparency visible. Pre-iOS 26 the opaque bar means the
-        // view starts below it and the safe-area top inset is 0, so layout is unchanged.
+        // Hosting the search bar OUTSIDE the collection view sidesteps UIKit's `_resignOrRebaseFirstResponderViewWithIndexPathMapping`, which silently resigns first responder on supplementary views during every snapshot apply (UIKit only protects cells, not supplementary views).
+        // The collection view is pinned to the view's top (not the safe area) so its content underlaps the translucent iOS 26 navigation bar, making the bar's scrolled-state transparency visible. Pre-iOS 26 the opaque bar means the view starts below it and the safe-area top inset is 0, so layout is unchanged.
         let containerView = UIView()
 
         searchBar.translatesAutoresizingMaskIntoConstraints = false
@@ -1124,7 +1038,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         dataSource = makeDataSource()
         rebuildLayout()
 
-        pullToRefreshBlock = { [weak self] in self?.refresh() }
+        pullToRefreshBlock = { [weak self] in self?.pager.refresh() }
 
         $handoffEnabled
             .dropFirst()
@@ -1176,8 +1090,6 @@ final class BookmarksTableViewController: HostedCollectionViewController {
 
         super.themeDidChange()
 
-        loadMoreFooter?.themeDidChange()
-
         probationBanner.apply(theme)
 
         if !LiquidGlass.isEnabled {
@@ -1205,10 +1117,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         prepareUserActivity()
 
         if collectionView.numberOfSections > 0, collectionView.numberOfItems(inSection: 0) > 0 {
-            if latestPage == 0 {
-                latestPage = lastCachedPage()
-            }
-            enableLoadMore()
+            pager.continueFromCachedPages()
         }
 
         becomeFirstResponder()
@@ -1217,7 +1126,7 @@ final class BookmarksTableViewController: HostedCollectionViewController {
             || collectionView.numberOfItems(inSection: 0) == 0
             || RefreshMinder.sharedMinder.shouldRefresh(.bookmarks)
         {
-            refresh()
+            pager.refresh()
         }
     }
 
@@ -1227,16 +1136,6 @@ final class BookmarksTableViewController: HostedCollectionViewController {
         undoManager.removeAllActions()
 
         resignFirstResponder()
-    }
-
-    // MARK: Actions
-
-    private func refresh() {
-        // A tab shortcut can ask at the same moment `viewDidAppear` decides the list is stale.
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        startAnimatingPullToRefresh()
-        loadPage(page: 1)
     }
 
     // MARK: Handoff
@@ -1324,7 +1223,46 @@ extension BookmarksTableViewController: PadSidebarAdapting {
 
 extension BookmarksTableViewController: ContentRefreshable {
     func refreshContent() {
-        refresh()
+        pager.refresh()
+    }
+}
+
+extension BookmarksTableViewController: ListPagerDelegate {
+    /// How many bookmarks the Forums put on a full page. A shorter page is the last one.
+    private static let bookmarksPerPage = 40
+
+    func listPager(_ pager: ListPager, fetchPage page: Int) async throws -> Bool {
+        if enableHaptics {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+        let threads = try await ForumsClient.shared.listBookmarkedThreads(page: page)
+        return threads.count >= Self.bookmarksPerPage
+    }
+
+    func lastCachedPage(for pager: ListPager) -> Int {
+        let request = AwfulThread.bookmarksFetchRequest(false)
+        request.sortDescriptors = [NSSortDescriptor(key: #keyPath(AwfulThread.bookmarkListPage), ascending: false)]
+        request.fetchLimit = 1
+        return (try? managedObjectContext.fetch(request))?.first.map { Int($0.bookmarkListPage) } ?? 0
+    }
+
+    func listPagerDidBeginRefreshing(_ pager: ListPager) {
+        startAnimatingPullToRefresh()
+    }
+
+    func listPager(_ pager: ListPager, didLoadPage page: Int) {
+        RefreshMinder.sharedMinder.didRefresh(.bookmarks)
+        RefreshMinder.sharedMinder.didRefresh(.announcements)
+    }
+
+    func listPager(_ pager: ListPager, didFailToLoadPageWithError error: Error) {
+        if visible {
+            present(UIAlertController(networkError: error), animated: true)
+        }
+    }
+
+    func listPagerDidFinishLoading(_ pager: ListPager) {
+        stopAnimatingPullToRefresh()
     }
 }
 
