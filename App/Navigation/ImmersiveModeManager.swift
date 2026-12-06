@@ -30,6 +30,8 @@ final class ImmersiveModeManager: NSObject {
     private static let snapToHiddenThreshold: CGFloat = 0.9
     private static let snapToVisibleThreshold: CGFloat = 0.1
     private static let progressiveRevealMultiplier: CGFloat = 2.0
+    /// Slide progress at which the top bar starts fading out; see `fadeTopBarAtEndOfSlide()`.
+    private static let topBarFadeStartProgress: CGFloat = 0.85
 
     // MARK: - Dependencies
 
@@ -477,6 +479,7 @@ final class ImmersiveModeManager: NSObject {
 
         guard immersiveModeEnabled && immersiveProgress > 0 else {
             resetAllTransforms()
+            topBarContainer?.alpha = 1
             return
         }
 
@@ -487,11 +490,19 @@ final class ImmersiveModeManager: NSObject {
         followNavigationBar()
 
         topBarContainer?.transform = CGAffineTransform(translationX: 0, y: navBarTransform)
+        fadeTopBarAtEndOfSlide()
 
         if let toolbar = toolbar {
             let toolbarTransform = calculateToolbarTransform()
             toolbar.transform = CGAffineTransform(translationX: 0, y: toolbarTransform)
         }
+    }
+
+    /// Fades the top bar out over the last stretch of the slide. It hangs below the navigation bar and slides with it, but the slide distance only covers the navigation bar, so with the bars fully hidden the bottom of the top bar would still show under the status bar. Usually the posts view has already hidden the top bar by then, but it decides that from where the drag began, so a single drag that starts at the bottom of the page, scrolls up and turns back down leaves the top bar showing. Fading only near the end of the slide leaves it fully visible for the rest, so it reappears as soon as the bars start sliding back in.
+    private func fadeTopBarAtEndOfSlide() {
+        let fadeStart = Self.topBarFadeStartProgress
+        let alpha = (1 - immersiveProgress) / (1 - fadeStart)
+        topBarContainer?.alpha = alpha.clamp(0...1)
     }
 
     /// Fades bars back in when entering bottom fade mode. Snaps to
