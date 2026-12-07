@@ -596,6 +596,52 @@ private enum DecodedImage {
     }
 }
 
+private func decodeImage(
+    url: URL,
+    data: Data,
+    progress: Progress,
+    done: (DecodedImage) -> Void
+) {
+    if let animatedImage = FLAnimatedImage(animatedGIFData: data) {
+        progress.completedUnitCount += 1
+        
+        return done(.animated(animatedImage))
+    }
+    
+    if let image = UIImage(data: data) {
+        // Force decoding in the background.
+        
+        UIGraphicsBeginImageContextWithOptions(image.size, false, 1)
+        
+        image.draw(in: CGRect(origin: CGPoint.zero, size: image.size))
+        
+        if progress.isCancelled {
+            UIGraphicsEndImageContext()
+            
+            let error = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError, userInfo: nil)
+            return done(.error(error))
+        }
+        
+        let decodedImage = UIGraphicsGetImageFromCurrentImageContext()!
+        
+        UIGraphicsEndImageContext()
+        
+        progress.completedUnitCount += 1
+        
+        return done(.static(image: decodedImage, data: data))
+    }
+    
+    let error = NSError(
+        domain: URLError.errorDomain,
+        code: NSURLErrorBadServerResponse,
+        userInfo: [
+            NSLocalizedDescriptionKey: "Request failed (no image data)",
+            NSURLErrorFailingURLErrorKey: url,
+        ]
+    )
+    return done(.error(error))
+}
+
 /// Downloads and decodes the image at the URL. Completion is called on the main thread.
 private func downloadImage(_ url: URL, completion: @escaping (DecodedImage) -> Void) -> Progress {
     let done: (DecodedImage) -> Void = { image in
@@ -608,6 +654,26 @@ private func downloadImage(_ url: URL, completion: @escaping (DecodedImage) -> V
     
     var request = URLRequest(url: url)
     request.addValue("image/*", forHTTPHeaderField: "Accept")
+    
+    // Handle special case of attachment which may be already cached and may require login
+    if url.scheme == AttachmentSchemeHandler.scheme {
+        let task = Task {
+            let attachment: AttachmentSchemeHandler.CachedAttachment
+            do {
+                attachment = try await AttachmentSchemeHandler.attachment(url: url)
+            } catch {
+                return done(.error(error))
+            }
+            progress.completedUnitCount += 1
+            
+            DispatchQueue.global(qos: DispatchQoS.QoSClass.default).async {
+                decodeImage(url: url, data: attachment.data, progress: progress, done: done)
+            }
+        }
+    
+        progress.cancellationHandler = { task.cancel() }
+        return progress
+    }
     
     let task = URLSession.shared.dataTask(with: request, completionHandler: { (data: Data?, response: URLResponse?, error: Error?) in
         progress.completedUnitCount += 1
@@ -632,44 +698,7 @@ private func downloadImage(_ url: URL, completion: @escaping (DecodedImage) -> V
         
         if let data = data {
             DispatchQueue.global(qos: DispatchQoS.QoSClass.default).async {
-                if let animatedImage = FLAnimatedImage(animatedGIFData: data) {
-                    progress.completedUnitCount += 1
-                    
-                    return done(.animated(animatedImage))
-                }
-                
-                if let image = UIImage(data: data) {
-                    // Force decoding in the background.
-                    
-                    UIGraphicsBeginImageContextWithOptions(image.size, false, 1)
-                    
-                    image.draw(in: CGRect(origin: CGPoint.zero, size: image.size))
-                    
-                    if progress.isCancelled {
-                        UIGraphicsEndImageContext()
-                        
-                        let error = NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError, userInfo: nil)
-                        return done(.error(error))
-                    }
-                    
-                    let decodedImage = UIGraphicsGetImageFromCurrentImageContext()!
-                    
-                    UIGraphicsEndImageContext()
-                    
-                    progress.completedUnitCount += 1
-                    
-                    return done(.static(image: decodedImage, data: data))
-                }
-                
-                let error = NSError(
-                    domain: URLError.errorDomain,
-                    code: NSURLErrorBadServerResponse,
-                    userInfo: [
-                        NSLocalizedDescriptionKey: "Request failed (no image data)",
-                        NSURLErrorFailingURLErrorKey: url,
-                    ]
-                )
-                return done(.error(error))
+                decodeImage(url: url, data: data, progress: progress, done: done)
             }
         } else {
             fatalError("No data and no error in data task callback")
