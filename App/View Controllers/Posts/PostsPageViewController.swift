@@ -21,9 +21,7 @@ import WebKit
 
 private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "PostsPageViewController")
 
-/// The content of the posts a page has on screen, for deciding whether freshly fetched posts need
-/// a re-render. Seen-state styling is deliberately left out: fetching a page is itself what marks
-/// its posts seen, so including it would force a re-render on nearly every refresh.
+/// The content of the posts a page has on screen, for deciding whether freshly fetched posts need a re-render. Seen-state styling is deliberately left out: fetching a page is itself what marks its posts seen, so including it would force a re-render on nearly every refresh.
 struct RenderedPostsFingerprint: Equatable {
     struct Entry: Equatable {
         let postID: String
@@ -67,8 +65,7 @@ final class PostsPageViewController: ViewController {
     private static let endlessScrollChunkSize = 20
     /// The scroll view's content height when the last chunk went in. The web view reports its new height a beat after an insert, and until then the reader still looks to be near the bottom, which would pull in the next chunk straight away.
     private var contentHeightBeforeLastChunk: CGFloat = 0
-    /// True once endless scroll has appended pages, so `posts` spans multiple pages and
-    /// `page`/`hiddenPosts` no longer describe a single page's document.
+    /// True once endless scroll has appended pages, so `posts` spans multiple pages and `page`/`hiddenPosts` no longer describe a single page's document.
     private var endlessScrollDidAppend = false
     private var flagRequest: Task<Void, Error>?
     @FoilDefaultStorage(Settings.fontScale) private var fontScale
@@ -87,12 +84,9 @@ final class PostsPageViewController: ViewController {
     private var observers: [NSKeyValueObservation] = []
     private lazy var oEmbedFetcher: OEmbedFetcher = .init()
     private(set) var page: ThreadPage?
-    /// The thread's poll, once a page has come back from the Forums saying there is one. We don't
-    /// persist it: it's cheap to re-scrape and goes stale the moment anyone votes.
+    /// The thread's poll, once a page has come back from the Forums saying there is one. We don't persist it: it's cheap to re-scrape and goes stale the moment anyone votes.
     private var poll: ThreadPoll?
-    /// Whether we've already considered offering the poll toast during this visit to the thread.
-    /// Set on the first render that has a poll to offer, and never reset, so the on-disk check in
-    /// `OfferedPollToastStore` happens once per visit rather than once per render.
+    /// Whether we've already considered offering the poll toast during this visit to the thread. Set on the first render that has a poll to offer, and never reset, so the on-disk check in `OfferedPollToastStore` happens once per visit rather than once per render.
     private var hasOfferedPollToast = false
     @FoilDefaultStorage(Settings.pullForNext) private var pullForNext
     private var replyWorkspace: ReplyWorkspace? {
@@ -107,28 +101,21 @@ final class PostsPageViewController: ViewController {
     }
     private var scrollToFractionAfterLoading: CGFloat?
 
-    /// Snapshot of what the last `renderPosts()` put on screen. A snapshot, not a comparison
-    /// against `posts` later, because fetching updates those same managed objects in place.
+    /// Snapshot of what the last `renderPosts()` put on screen. A snapshot, not a comparison against `posts` later, because fetching updates those same managed objects in place.
     private var renderedPostsFingerprint: RenderedPostsFingerprint?
 
-    /// Topmost-visible post, refreshed asynchronously on scroll-stop. Read synchronously
-    /// when iOS asks for a state-restoration activity; survives content growth and rotation,
-    /// unlike a normalized scroll fraction.
+    /// Topmost-visible post, refreshed asynchronously on scroll-stop. Read synchronously when iOS asks for a state-restoration activity; survives content growth and rotation, unlike a normalized scroll fraction.
     private var cachedAnchorPostID: String?
     private var cachedAnchorDeltaY: CGFloat?
     private var refreshAnchorTask: Task<Void, Never>?
 
-    /// Keeps the loading view up briefly after render when the first posts contain tweet/Bluesky
-    /// embeds, so their layout-shifting reflow happens behind the throbber instead of in the
-    /// user's face. Cleared early once tweets settle, or on the next page load.
+    /// Keeps the loading view up briefly after render when the first posts contain tweet/Bluesky embeds, so their layout-shifting reflow happens behind the throbber instead of in the user's face. Cleared early once tweets settle, or on the next page load.
     private var loadingHoldTask: Task<Void, Never>?
     private static let loadingHoldDuration: TimeInterval = 2
     /// How many of the first visible posts to scan for embeds when deciding whether to hold.
     private static let embedScanPostCount = 10
 
-    /// Anchor staged by `prepareForRestoration`, consumed in `didFinishRenderingHTML`.
-    /// Demoted to nil in `loadPage`'s network completion when the saved post isn't on the
-    /// loaded page, so the existing first-unread fallback takes over.
+    /// Anchor staged by `prepareForRestoration`, consumed in `didFinishRenderingHTML`. Demoted to nil in `loadPage`'s network completion when the saved post isn't on the loaded page, so the existing first-unread fallback takes over.
     private var anchorPostIDAfterLoading: String?
     private var anchorDeltaAfterLoading: CGFloat?
     @FoilDefaultStorage(Settings.showAvatars) private var showAvatars
@@ -156,30 +143,23 @@ final class PostsPageViewController: ViewController {
     private var revealCover: UIView?
     private var isAwaitingReveal: Bool { revealTimeoutTask != nil }
 
-    /// True from the start of a render until the document has loaded and the loading view is gone.
-    /// While loading, the empty web view (offset 0 under a manually set top inset) reads as fully
-    /// scrolled, so the nav bar treats the page as resting at the top until this clears.
+    /// True from the start of a render until the document has loaded and the loading view is gone. While loading, the empty web view (offset 0 under a manually set top inset) reads as fully scrolled, so the nav bar treats the page as resting at the top until this clears.
     var isAwaitingRenderedContent: Bool { postsView.loadingView != nil || !webViewDidLoadOnce }
 
-    /// Whether anything has scrolled the page since the current document was rendered: the user
-    /// (drag, tilt), a keyboard or toolbar command, or a jump/restore we asked for. WebKit still
-    /// shuffles the offset for a few frames after `didFinish`, and those reads can look scrolled,
-    /// so until something really scrolls the bar stays at its opaque resting state.
+    /// Whether anything has scrolled the page since the current document was rendered: the user (drag, tilt), a keyboard or toolbar command, or a jump/restore we asked for. WebKit still shuffles the offset for a few frames after `didFinish`, and those reads can look scrolled, so until something really scrolls the bar stays at its opaque resting state.
     private var hasScrolledSinceRender = false
 
     /// Whether the current document opened at the top (with nothing staged, or restored to a reader who left it there) and nothing has scrolled it since, so it stays at its resting offset. See `settleAtTop`.
     private var keepsRestingAtTop = false
 
-    /// Whether the view has been laid out in a window, which is when the top inset for the bars
-    /// is known. Work that frames posts against it waits for this: see `onceLaidOutInWindow`.
+    /// Whether the view has been laid out in a window, which is when the top inset for the bars is known. Work that frames posts against it waits for this: see `onceLaidOutInWindow`.
     private var hasLaidOutInWindow = false
     private var laidOutInWindowWork: [@MainActor () -> Void] = []
 
     /// The nav bar rests opaque at the top until the page has content and something has scrolled it.
     var navigationBarRestsAtTop: Bool { isAwaitingRenderedContent || !hasScrolledSinceRender }
 
-    /// Marks that the page has been (or is about to be) scrolled on purpose. Call before any
-    /// programmatic scroll so the bar follows the offset it lands on.
+    /// Marks that the page has been (or is about to be) scrolled on purpose. Call before any programmatic scroll so the bar follows the offset it lands on.
     func noteScrollSinceRender() {
         hasScrolledSinceRender = true
         keepsRestingAtTop = false
@@ -211,8 +191,7 @@ final class PostsPageViewController: ViewController {
             ),
         ]
 
-        // The menu is rebuilt on every tap, so this stays in step with whatever the last page load
-        // told us. Threads without a poll — nearly all of them — don't get a dead row.
+        // The menu is rebuilt on every tap, so this stays in step with whatever the last page load told us. Threads without a poll — nearly all of them — don't get a dead row.
         if poll != nil {
             children.append(UIAction(
                 title: "View poll",
@@ -239,9 +218,7 @@ final class PostsPageViewController: ViewController {
             ),
         ]
 
-        // A shortcut back to the search results. Usually they're still further down this stack, in
-        // which case it just pops to them; otherwise it fetches them again from the stored query ID.
-        // Rebuilt with the menu, so it goes away once neither is true.
+        // A shortcut back to the search results. Usually they're still further down this stack, in which case it just pops to them; otherwise it fetches them again from the stored query ID. Rebuilt with the menu, so it goes away once neither is true.
         let hasResultsBelow = navigationController?.viewControllers
             .contains { $0 is SearchResultsViewController } ?? false
         if LastSearchStore.hasStoredResults || hasResultsBelow {
@@ -316,12 +293,10 @@ final class PostsPageViewController: ViewController {
         quoteFetchTask?.cancel()
     }
 
-    /// Fetches quote BBcode and inserts it into the reply workspace's live text view, so it must be
-    /// cancelled whenever the workspace it targets goes away.
+    /// Fetches quote BBcode and inserts it into the reply workspace's live text view, so it must be cancelled whenever the workspace it targets goes away.
     private var quoteFetchTask: Task<Void, Never>?
 
-    /// Mail-style minimized draft: swiping the compose sheet away leaves this banner at the bottom
-    /// of the thread; tapping it (or any reply/quote/edit action) brings the sheet back.
+    /// Mail-style minimized draft: swiping the compose sheet away leaves this banner at the bottom of the thread; tapping it (or any reply/quote/edit action) brings the sheet back.
     private var minimizedDraftBanner: BannerToastView?
 
     private func setMinimizedDraftBarVisible(_ visible: Bool) {
@@ -343,8 +318,7 @@ final class PostsPageViewController: ViewController {
         )
     }
 
-    /// Presents the reply workspace's compose sheet, dismissing the minimized-draft banner. Safe to
-    /// call while the sheet is already on screen.
+    /// Presents the reply workspace's compose sheet, dismissing the minimized-draft banner. Safe to call while the sheet is already on screen.
     private func showReplyWorkspace() {
         guard let workspace = replyWorkspace else { return }
         setMinimizedDraftBarVisible(false)
@@ -394,9 +368,7 @@ final class PostsPageViewController: ViewController {
 
     override var title: String? {
         didSet {
-            // While a push/pop animates, only touch the text: `navigationItem.titleLabel` can
-            // re-host the label, and swapping the title view mid-transition makes UIKit rebuild
-            // the incoming item's bar content under the animating back button.
+            // While a push/pop animates, only touch the text: `navigationItem.titleLabel` can re-host the label, and swapping the title view mid-transition makes UIKit rebuild the incoming item's bar content under the animating back button.
             if transitionCoordinator != nil, let label = navigationItem.titleView as? UILabel {
                 label.text = title
             } else {
@@ -435,23 +407,20 @@ final class PostsPageViewController: ViewController {
             postsView.viewHasBeenScrolledOnce = false
         }
 
-        // Clear the post or fractional offset to scroll to. It's assumed that whatever calls this will
-        // take care of re-establishing where to scroll to after calling loadPage().
+        // Clear the post or fractional offset to scroll to. It's assumed that whatever calls this will take care of re-establishing where to scroll to after calling loadPage().
         jumpToPostIDAfterLoading = nil
         scrollToFractionAfterLoading = nil
         jumpToLastPost = false
         // Anchor is page-scoped; cleared for the same reason as scrollToFractionAfterLoading.
         anchorPostIDAfterLoading = nil
         anchorDeltaAfterLoading = nil
-        // Cancel any embed loading-view hold from a previous load so it can't dismiss the
-        // fresh loading view we're about to show.
+        // Cancel any embed loading-view hold from a previous load so it can't dismiss the fresh loading view we're about to show.
         loadingHoldTask?.cancel()
         loadingHoldTask = nil
         // Restoration re-arms this after loading; any other load shows its render as usual.
         revealRenderView()
 
-        // Stage restoration after the resets above and before any render below, so a page
-        // rendered straight from the cache already opens at the restored position.
+        // Stage restoration after the resets above and before any render below, so a page rendered straight from the cache already opens at the restored position.
         if let restoration {
             prepareForRestoration(
                 scrollFraction: restoration.scrollFraction,
@@ -467,9 +436,7 @@ final class PostsPageViewController: ViewController {
             newPage = .specific(Int(thread.filteredNumberOfPagesForAuthor(author)))
         }
 
-        // Reloading `page` after endless-scroll appends is not a same-document reload: the
-        // completion replaces the accumulated `posts` with one page's worth, so skipping the
-        // reset below would leave `hiddenPosts` pointing past the end of `posts`.
+        // Reloading `page` after endless-scroll appends is not a same-document reload: the completion replaces the accumulated `posts` with one page's worth, so skipping the reset below would leave `hiddenPosts` pointing past the end of `posts`.
         let reloadingSamePage = page == newPage && !endlessScrollDidAppend
         performanceTrace = PostsPerformance.Trace(label: "t\(thread.threadID) \(newPage)")
         eagerImagesSettledForTrace = false
@@ -520,12 +487,9 @@ final class PostsPageViewController: ViewController {
                 // We can get out-of-sync here as there's no cancelling the overall scraping operation. Make sure we've got the right page.
                 guard self.page == newPage else { return }
 
-                // Set before `renderPosts()` below so the render's completion callback can offer
-                // the toast. (Also updated after a vote, in `presentPollViewer`.)
+                // Set before `renderPosts()` below so the render's completion callback can offer the toast. (Also updated after a vote, in `presentPollViewer`.)
                 //
-                // Sticky on purpose: we don't know for sure that the forums put the poll block on
-                // every page of a thread, and a later page coming back without one shouldn't yank
-                // "View poll" back out of the menu.
+                // Sticky on purpose: we don't know for sure that the forums put the poll block on every page of a thread, and a later page coming back without one shouldn't yank "View poll" back out of the menu.
                 if let poll = fetchResult.poll {
                     self.poll = poll
                 }
@@ -557,9 +521,7 @@ final class PostsPageViewController: ViewController {
 
                 self.configureUserActivityIfPossible()
 
-                // If the staged anchor isn't on the loaded page (rolled over, filter
-                // excludes, deleted), drop everything so the first-unread fallback below
-                // takes over.
+                // If the staged anchor isn't on the loaded page (rolled over, filter excludes, deleted), drop everything so the first-unread fallback below takes over.
                 self.discardStagedRestorationIfAnchorMissing()
 
                 if !self.applyStagedHiddenPosts(), self.hiddenPosts == 0, let firstUnreadPost = firstUnreadPost, firstUnreadPost > 0 {
@@ -574,8 +536,7 @@ final class PostsPageViewController: ViewController {
                     }
                 }
 
-                // Keep the reader in place across the re-render, unless a scroll target is
-                // already staged (e.g. by restoration), which must win.
+                // Keep the reader in place across the re-render, unless a scroll target is already staged (e.g. by restoration), which must win.
                 var stagedFraction = false
                 if reloadingSamePage || renderedCachedPosts,
                    self.scrollToFractionAfterLoading == nil,
@@ -586,11 +547,9 @@ final class PostsPageViewController: ViewController {
                     stagedFraction = true
                 }
 
-                // Usually the cached posts were already up to date. A pull-to-refresh of the same
-                // page still reloads regardless, as it's also how a reader retries broken images.
+                // Usually the cached posts were already up to date. A pull-to-refresh of the same page still reloads regardless, as it's also how a reader retries broken images.
                 self.renderPosts(keepingUnchangedDocument: renderedFromCache) { [weak self, stagedFraction] in
-                    // The fraction was only for the re-render; left staged, a late tweet
-                    // settling would pull the reader back to where they were when the fetch landed.
+                    // The fraction was only for the re-render; left staged, a late tweet settling would pull the reader back to where they were when the fetch landed.
                     if stagedFraction {
                         self?.scrollToFractionAfterLoading = nil
                     }
@@ -737,9 +696,7 @@ final class PostsPageViewController: ViewController {
             self.updateUserInterface()
 
             guard RenderedPostsFingerprint(self.posts.dropFirst(self.hiddenPosts)) != self.renderedPostsFingerprint else { return }
-            // Re-render where the reader is now, which may not be where restoration left them.
-            // Before the cached render has landed (a cold web content process can take longer
-            // than the fetch), the staged restoration target still says where that is.
+            // Re-render where the reader is now, which may not be where restoration left them. Before the cached render has landed (a cold web content process can take longer than the fetch), the staged restoration target still says where that is.
             if self.webViewDidLoadOnce {
                 let anchor = await self.currentAnchorFromDocument()
                 guard self.page == page, !self.endlessScrollDidAppend else { return }
@@ -778,9 +735,7 @@ final class PostsPageViewController: ViewController {
     private func applyStagedHiddenPosts() -> Bool {
         guard let pendingHidden = hiddenPostsAfterLoading else { return false }
         hiddenPostsAfterLoading = nil
-        // A count that would hide every post, or hide the (by definition visible) anchor, came
-        // from an inconsistent payload — e.g. an older build's snapshot taken mid-endless-scroll
-        // — so show everything rather than an empty document.
+        // A count that would hide every post, or hide the (by definition visible) anchor, came from an inconsistent payload — e.g. an older build's snapshot taken mid-endless-scroll — so show everything rather than an empty document.
         let anchorIndex = anchorPostIDAfterLoading.flatMap { anchorID in
             posts.firstIndex(where: { $0.postID == anchorID })
         }
@@ -835,11 +790,7 @@ final class PostsPageViewController: ViewController {
     ///   - keepingUnchangedDocument: Leave the render view alone when it already shows exactly the HTML this render comes up with.
     ///   - didKeepDocument: Called instead of loading, when the document was left alone.
     private func renderPosts(keepingUnchangedDocument: Bool = false, didKeepDocument: @escaping @MainActor () -> Void = {}) {
-        // A render that might keep the document leaves this for `shouldLoadRenderedHTML`. Any
-        // other replaces the document come what may (e.g. the web content process died), so it
-        // resets now: `scrollPostToVisible` right after `loadPage` then stages its jump for the
-        // new document instead of scrolling the old one, and a render starting after this one
-        // can't count on keeping the old document.
+        // A render that might keep the document leaves this for `shouldLoadRenderedHTML`. Any other replaces the document come what may (e.g. the web content process died), so it resets now: `scrollPostToVisible` right after `loadPage` then stages its jump for the new document instead of scrolling the old one, and a render starting after this one can't count on keeping the old document.
         if !keepingUnchangedDocument {
             resetDocumentState()
             loadedHTML = nil
@@ -944,13 +895,11 @@ final class PostsPageViewController: ViewController {
             return false
         }
         if keepingUnchangedDocument {
-            // Endless scroll adds posts to the document that a single page's HTML doesn't have,
-            // and a reveal in progress is waiting on a render that would now never come.
+            // Endless scroll adds posts to the document that a single page's HTML doesn't have, and a reveal in progress is waiting on a render that would now never come.
             if html == loadedHTML, !endlessScrollDidAppend, pendingAppend == nil, !isAwaitingReveal {
                 performanceTrace?.mark("render #\(generation): unchanged, kept the loaded document")
                 didKeepDocument()
-                // Normally offered once the render finishes; if this document already has, offer
-                // it now (the poll may only have come with this fetch).
+                // Normally offered once the render finishes; if this document already has, offer it now (the poll may only have come with this fetch).
                 if webViewDidLoadOnce {
                     offerPollToastIfNeeded()
                 }
@@ -1104,9 +1053,7 @@ final class PostsPageViewController: ViewController {
                 self.loadPage(.nextUnread, updatingCache: true, updatingLastReadPost: true)
             }
 
-            // The workspace can complete without its sheet on screen (e.g. an empty draft swiped
-            // away); a bare `dismiss` would then dismiss the posts page itself if it happened to be
-            // presented.
+            // The workspace can complete without its sheet on screen (e.g. an empty draft swiped away); a bare `dismiss` would then dismiss the posts page itself if it happened to be presented.
             if self.presentedViewController != nil {
                 self.dismiss(animated: true)
             }
@@ -1160,11 +1107,7 @@ final class PostsPageViewController: ViewController {
         return view
     }()
 
-    /// How much of the toolbar's width everything but `pageNavigationView` needs on iOS 26+: the
-    /// bar's own margins, the settings and actions buttons, the paging pill's padding, and the
-    /// minimum gaps between the glass groups. Any wider and iOS 27 starts moving items into an
-    /// overflow menu, so the paging controls are fit to what's left. Measured on iOS 27.0: items
-    /// overflowed once this exceeded about 164pt; the rest is margin.
+    /// How much of the toolbar's width everything but `pageNavigationView` needs on iOS 26+: the bar's own margins, the settings and actions buttons, the paging pill's padding, and the minimum gaps between the glass groups. Any wider and iOS 27 starts moving items into an overflow menu, so the paging controls are fit to what's left. Measured on iOS 27.0: items overflowed once this exceeded about 164pt; the rest is margin.
     private static let toolbarWidthBesidesPagingControls: CGFloat = 172
 
     /// The arrows and page counter as one custom view on iOS 26+; see `PageNavigationView`.
@@ -1205,10 +1148,7 @@ final class PostsPageViewController: ViewController {
         return item
     }()
 
-    /// Whether the toolbar pages with `pagingItem` rather than separate `backItem`,
-    /// `currentPageItem` (a plain title) and `forwardItem`. Always on iOS 26+, glass or not: UIKit
-    /// grows a plain title with Dynamic Type and gives each image item a fixed slot, until iOS 27
-    /// evicts buttons into an overflow menu.
+    /// Whether the toolbar pages with `pagingItem` rather than separate `backItem`, `currentPageItem` (a plain title) and `forwardItem`. Always on iOS 26+, glass or not: UIKit grows a plain title with Dynamic Type and gives each image item a fixed slot, until iOS 27 evicts buttons into an overflow menu.
     private var usesPagingItem: Bool {
         if #available(iOS 26.0, *) { return true }
         return false
@@ -1248,11 +1188,7 @@ final class PostsPageViewController: ViewController {
         return item
     }()
 
-    /// The steamed-ham "Thread actions" button. The menu lives on the bar item itself so UIKit
-    /// anchors and animates it from the real button; the previous approach (moving an invisible
-    /// `HiddenMenuButton` over a frame read via private KVC) could fire before the toolbar had
-    /// laid out, which on iPad made the menu fly in from the screen's origin.
-    /// The menu is rebuilt each time it opens so it reflects current state (bookmarked, poll, …).
+    /// The steamed-ham "Thread actions" button. The menu lives on the bar item itself so UIKit anchors and animates it from the real button; the previous approach (moving an invisible `HiddenMenuButton` over a frame read via private KVC) could fire before the toolbar had laid out, which on iPad made the menu fly in from the screen's origin. The menu is rebuilt each time it opens so it reflects current state (bookmarked, poll, …).
     private lazy var actionsItem: UIBarButtonItem = {
         let deferred = UIDeferredMenuElement.uncached { [unowned self] completion in
             if self.enableHaptics {
@@ -1388,8 +1324,7 @@ final class PostsPageViewController: ViewController {
         }
 
         if #available(iOS 26.0, *) {
-            // Only the real buttons: touching the flexible spaces makes them join the shared
-            // glass background, which merges every platter into one full-width pill.
+            // Only the real buttons: touching the flexible spaces makes them join the shared glass background, which merges every platter into one full-width pill.
             let hide = !LiquidGlass.isEnabled
             for item in buttonItems {
                 item.hidesSharedBackground = hide
@@ -1400,7 +1335,32 @@ final class PostsPageViewController: ViewController {
             // iOS 27 evicts standard-priority items into an overflow menu when space is tight.
             pagingItem.visibilityPriority = .high
         }
+
+        updateSettingsItemEndlessBadge()
     }
+
+    /// Marks the settings button with ∞ while endless scroll is on. Endless scroll is a global setting that hides the paging controls, and the way out (Exit Endless Scroll) lives in the settings popover, so this points there.
+    private func updateSettingsItemEndlessBadge() {
+        if #available(iOS 26.0, *) {
+            settingsItem.badge = endlessScrollPosts ? .string("∞") : nil
+        } else {
+            settingsItem.image = endlessScrollPosts ? Self.endlessPageSettingsImage : UIImage(named: "page-settings")
+        }
+        settingsItem.accessibilityValue = endlessScrollPosts ? "Endless scroll on" : nil
+    }
+
+    /// Pre-iOS 26 stand-in for a bar button badge: the page-settings icon with a small ∞ in its top-right corner, kept as a template so it takes the toolbar tint like the plain icon does.
+    private static let endlessPageSettingsImage: UIImage? = {
+        guard let base = UIImage(named: "page-settings"),
+              let infinity = UIImage(systemName: "infinity", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold))
+        else { return nil }
+        let size = CGSize(width: base.size.width + infinity.size.width / 2, height: base.size.height + infinity.size.height / 2)
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            base.draw(at: CGPoint(x: 0, y: size.height - base.size.height))
+            infinity.draw(at: CGPoint(x: size.width - infinity.size.width, y: 0))
+        }
+        return image.withRenderingMode(.alwaysTemplate)
+    }()
 
     private func showLoadingView() {
         guard postsView.loadingView == nil else { return }
@@ -1414,10 +1374,7 @@ final class PostsPageViewController: ViewController {
         resyncNavigationBarScrollProgress()
     }
 
-    /// Dismisses the loading view after a render or image-load completes, but if the first
-    /// visible posts contain embeds, keeps it up for `loadingHoldDuration` so the embeds can
-    /// reflow behind the throbber. Restoration can render twice (cached then network);
-    /// restarting the hold on each render keeps the view up across that transition.
+    /// Dismisses the loading view after a render or image-load completes, but if the first visible posts contain embeds, keeps it up for `loadingHoldDuration` so the embeds can reflow behind the throbber. Restoration can render twice (cached then network); restarting the hold on each render keeps the view up across that transition.
     private func dismissLoadingViewAfterRender() {
         guard postsView.loadingView != nil else { return }
         guard firstVisiblePostsContainEmbed() else {
@@ -1432,9 +1389,7 @@ final class PostsPageViewController: ViewController {
         }
     }
 
-    /// Whether any of the first visible posts links to a tweet or Bluesky post that we'd embed.
-    /// A cheap substring scan (not the full HTMLReader pass) — good enough to decide whether to
-    /// briefly hold the loading view.
+    /// Whether any of the first visible posts links to a tweet or Bluesky post that we'd embed. A cheap substring scan (not the full HTMLReader pass) — good enough to decide whether to briefly hold the loading view.
     private func firstVisiblePostsContainEmbed() -> Bool {
         guard embedTweets || embedBlueskyPosts else { return false }
         for post in posts.dropFirst(hiddenPosts).prefix(Self.embedScanPostCount) {
@@ -1500,8 +1455,7 @@ final class PostsPageViewController: ViewController {
         let author = self.author
         var task: Task<Void, Never>?
         task = Task { [weak self] in
-            // Clear the gate only if it's still ours: a cancelled task finishing late must not
-            // clobber the handle of a newer append that `loadPage` kicked off in the meantime.
+            // Clear the gate only if it's still ours: a cancelled task finishing late must not clobber the handle of a newer append that `loadPage` kicked off in the meantime.
             defer { if self?.appendTask == task { self?.appendTask = nil } }
             do {
                 let trace = PostsPerformance.Trace(label: "t\(thread.threadID) append \(nextPage)")
@@ -1653,8 +1607,7 @@ final class PostsPageViewController: ViewController {
 
     /// Puts the posts behind Previous Posts back into the document. Returns once they're there, so a caller that then scrolls to one of them finds it; the state change itself happens before the first suspension.
     private func showHiddenSeenPosts() async {
-        // Defensive: if `posts` was replaced out from under a nonzero `hiddenPosts`, reveal
-        // what's actually there rather than trap.
+        // Defensive: if `posts` was replaced out from under a nonzero `hiddenPosts`, reveal what's actually there rather than trap.
         let end = min(hiddenPosts, posts.count)
         hiddenPosts = 0
 
@@ -1916,8 +1869,7 @@ final class PostsPageViewController: ViewController {
         func quotePost() {
             guard let workspace = self.replyWorkspace, let post = self.selectedPost else { return }
 
-            // Start the fetch first so it isn't queued behind the presentation, then present the
-            // compose sheet right away: the quote is only ever inserted where the user can see it.
+            // Start the fetch first so it isn't queued behind the presentation, then present the compose sheet right away: the quote is only ever inserted where the user can see it.
             self.quoteFetchTask?.cancel()
             self.quoteFetchTask = Task { @MainActor [weak self] in
                 do {
@@ -1990,8 +1942,7 @@ final class PostsPageViewController: ViewController {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         }
         self.dismiss(animated: false) { [self] in
-            // Results already in that stack are the ones the reader came from, so go back to those
-            // rather than fetching a second copy on top.
+            // Results already in that stack are the ones the reader came from, so go back to those rather than fetching a second copy on top.
             if let nav = searchHostNavigationController,
                let existing = nav.viewControllers.last(where: { $0 is SearchResultsViewController })
             {
@@ -2012,11 +1963,7 @@ final class PostsPageViewController: ViewController {
 
     /// The navigation stack the search screens should live in.
     ///
-    /// Usually this posts page's own stack. The exception is an expanded split view, where this
-    /// posts page sits in the detail column: opening a result there calls
-    /// `showDetailViewController`, which replaces the entire detail stack and would take the search
-    /// screens with it. Putting them in the sidebar instead keeps them alive — and visible beside
-    /// the post they opened.
+    /// Usually this posts page's own stack. The exception is an expanded split view, where this posts page sits in the detail column: opening a result there calls `showDetailViewController`, which replaces the entire detail stack and would take the search screens with it. Putting them in the sidebar instead keeps them alive — and visible beside the post they opened.
     private var searchHostNavigationController: UINavigationController? {
         guard let splitViewController, !splitViewController.isCollapsed else {
             return navigationController
@@ -2175,13 +2122,9 @@ final class PostsPageViewController: ViewController {
         present(viewer, animated: true)
     }
 
-    /// Offers the poll toast the first time this thread is opened, and never again for it: the
-    /// "View poll" item in the thread actions menu is the way back to a poll after that.
+    /// Offers the poll toast the first time this thread is opened, and never again for it: the "View poll" item in the thread actions menu is the way back to a poll after that.
     ///
-    /// Called from every render. Rendering happens twice on a typical load — once from the cached
-    /// posts, then again once the network comes back — and only the second one knows about a poll.
-    /// Hence the ordering here: checking `poll` *before* spending `hasOfferedPollToast` means the
-    /// cached render doesn't burn the one check we do per visit.
+    /// Called from every render. Rendering happens twice on a typical load — once from the cached posts, then again once the network comes back — and only the second one knows about a poll. Hence the ordering here: checking `poll` *before* spending `hasOfferedPollToast` means the cached render doesn't burn the one check we do per visit.
     private func offerPollToastIfNeeded() {
         guard !hasOfferedPollToast, poll != nil else { return }
         hasOfferedPollToast = true
@@ -2202,14 +2145,9 @@ final class PostsPageViewController: ViewController {
         }
     }
 
-    /// How far up from the safe area banners need to sit to clear the posts toolbar, which lives
-    /// inside `postsView` and so contributes nothing to `view`'s safe area.
+    /// How far up from the safe area banners need to sit to clear the posts toolbar, which lives inside `postsView` and so contributes nothing to `view`'s safe area.
     ///
-    /// This is the toolbar's overlap with the safe area specifically — the banner is pinned to the
-    /// safe-area bottom, so measuring from the view's bottom edge instead would double-count the
-    /// home indicator. It uses the toolbar's resting position, not its frame: immersive mode slides
-    /// the toolbar away with a transform, and a banner measured then would land where the toolbar
-    /// comes back. While the toolbar is hidden the banner just sits where it'll be.
+    /// This is the toolbar's overlap with the safe area specifically — the banner is pinned to the safe-area bottom, so measuring from the view's bottom edge instead would double-count the home indicator. It uses the toolbar's resting position, not its frame: immersive mode slides the toolbar away with a transform, and a banner measured then would land where the toolbar comes back. While the toolbar is hidden the banner just sits where it'll be.
     private var bannerBottomInset: CGFloat {
         let postsBottom = postsView.convert(CGPoint(x: 0, y: postsView.bounds.maxY), to: view).y
         let toolbarTop = postsBottom - postsView.effectiveBottomInset - postsView.toolbar.bounds.height
@@ -2369,8 +2307,7 @@ final class PostsPageViewController: ViewController {
                     self.replyWorkspace = replyWorkspace
 
                     if replyWorkspace.restoredSavedEditDraft {
-                        // The saved draft differs from the post's current contents; don't silently
-                        // pick one over the other.
+                        // The saved draft differs from the post's current contents; don't silently pick one over the other.
                         self.presentDraftMenu(
                             from: .view(self.postsView.renderView, sourceRect: self.selectedFrame!),
                             options: .init(
@@ -2397,8 +2334,7 @@ final class PostsPageViewController: ViewController {
 
         switch self.replyWorkspace?.status {
         case .editing(let post) where post.postID == selectedPost?.postID:
-            // Already editing this very post (the sheet is probably minimized); just bring it back
-            // instead of asking about the draft.
+            // Already editing this very post (the sheet is probably minimized); just bring it back instead of asking about the draft.
             showReplyWorkspace()
 
         case .editing, .replying:
@@ -2595,15 +2531,12 @@ final class PostsPageViewController: ViewController {
         author == nil ? post.page : post.singleUserPage
     }
 
-    /// The page `posts` starts on. After endless-scroll appends this is the page whose posts
-    /// the `hiddenPosts` prefix describes; `page` has moved on to the last appended page.
+    /// The page `posts` starts on. After endless-scroll appends this is the page whose posts the `hiddenPosts` prefix describes; `page` has moved on to the last appended page.
     private var firstLoadedPage: ThreadPage? {
         posts.first.map { .specific(pageNumber(of: $0)) }
     }
 
-    /// The page a restoration payload should name: after endless-scroll appends, the page of the
-    /// topmost-visible post rather than `page` (the last appended one), so restoration lands on
-    /// the anchor and `hiddenPosts` isn't applied to a different page's posts.
+    /// The page a restoration payload should name: after endless-scroll appends, the page of the topmost-visible post rather than `page` (the last appended one), so restoration lands on the anchor and `hiddenPosts` isn't applied to a different page's posts.
     private var restorationPage: ThreadPage? {
         guard endlessScrollDidAppend,
               let anchorID = cachedAnchorPostID,
@@ -2623,17 +2556,12 @@ final class PostsPageViewController: ViewController {
 
     var currentScrollFraction: CGFloat? {
         guard isViewLoaded else { return nil }
-        // After appends the fraction describes the multi-page document, not the single page
-        // restoration loads; the anchor carries position instead.
+        // After appends the fraction describes the multi-page document, not the single page restoration loads; the anchor carries position instead.
         guard !endlessScrollDidAppend else { return nil }
         return scrollFractionToKeepPlace
     }
 
-    /// The fraction to re-render at so the reader keeps their place, or nil when they are at the
-    /// top. At rest the offset sits in the band under the bars (negative, since the inset is ours
-    /// and not WebKit's), and before the document loads it reads as zero. A fraction from either
-    /// lands the top of a fresh document under the bars, because `jumpToFractionalOffset` scrolls
-    /// to it as a document coordinate, while a fresh document already rests at the top.
+    /// The fraction to re-render at so the reader keeps their place, or nil when they are at the top. At rest the offset sits in the band under the bars (negative, since the inset is ours and not WebKit's), and before the document loads it reads as zero. A fraction from either lands the top of a fresh document under the bars, because `jumpToFractionalOffset` scrolls to it as a document coordinate, while a fresh document already rests at the top.
     private var scrollFractionToKeepPlace: CGFloat? {
         guard webViewDidLoadOnce else { return nil }
         let scrollView = postsView.renderView.scrollView
@@ -2641,8 +2569,7 @@ final class PostsPageViewController: ViewController {
         return scrollView.fractionalContentOffset.y
     }
 
-    /// `hiddenPosts` indexes the first loaded page's posts, so it only travels with a payload
-    /// that restores that page.
+    /// `hiddenPosts` indexes the first loaded page's posts, so it only travels with a payload that restores that page.
     var currentHiddenPosts: Int {
         restorationPage == firstLoadedPage ? hiddenPosts : 0
     }
@@ -2654,22 +2581,16 @@ final class PostsPageViewController: ViewController {
         return nil
     }
 
-    /// The topmost visible post and how far the reader has scrolled into it, measured from the
-    /// bottom of the bars, which `didFinishRenderingHTML` reproduces with
-    /// `topInsetForPostFraming - deltaY`.
+    /// The topmost visible post and how far the reader has scrolled into it, measured from the bottom of the bars, which `didFinishRenderingHTML` reproduces with `topInsetForPostFraming - deltaY`.
     ///
-    /// The document measures from its layout viewport, which WebKit keeps at the top of the
-    /// document while the scroll view rests anywhere in the band under the bars (the inset is
-    /// the app's, not WebKit's), and at the scroll offset once scrolled past 0. Adding the inset,
-    /// less whatever of the band is still above the offset, turns that into the distance from the bars.
+    /// The document measures from its layout viewport, which WebKit keeps at the top of the document while the scroll view rests anywhere in the band under the bars (the inset is the app's, not WebKit's), and at the scroll offset once scrolled past 0. Adding the inset, less whatever of the band is still above the offset, turns that into the distance from the bars.
     private func currentAnchorFromDocument() async -> (postID: String, deltaY: CGFloat)? {
         guard let anchor = await postsView.renderView.topVisiblePost() else { return nil }
         let bandAboveOffset = min(postsView.renderView.scrollView.contentOffset.y, 0)
         return (anchor.postID, anchor.deltaY + postsView.topInsetForPostFraming + bandAboveOffset)
     }
 
-    /// Caches the topmost-visible post asynchronously; read synchronously when iOS asks
-    /// for a state-restoration activity.
+    /// Caches the topmost-visible post asynchronously; read synchronously when iOS asks for a state-restoration activity.
     func refreshRestorationAnchor() {
         refreshAnchorTask?.cancel()
         refreshAnchorTask = Task { [weak self] in
@@ -2686,8 +2607,7 @@ final class PostsPageViewController: ViewController {
         }
     }
 
-    /// Stages restoration state to apply once the WKWebView finishes rendering. The anchor
-    /// is preferred over `scrollFraction` (kept as fallback for activities from older builds).
+    /// Stages restoration state to apply once the WKWebView finishes rendering. The anchor is preferred over `scrollFraction` (kept as fallback for activities from older builds).
     private func prepareForRestoration(
         scrollFraction: CGFloat?,
         hiddenPosts: Int?,
@@ -2706,9 +2626,7 @@ final class PostsPageViewController: ViewController {
         }
     }
 
-    /// Abandons any staged scroll-restoration target so user scrolling isn't fought by
-    /// re-anchoring when embeds finish loading. Called when the user begins dragging, after
-    /// which their scroll position wins for the rest of the page's lifetime.
+    /// Abandons any staged scroll-restoration target so user scrolling isn't fought by re-anchoring when embeds finish loading. Called when the user begins dragging, after which their scroll position wins for the rest of the page's lifetime.
     func cancelPendingScrollRestoration() {
         jumpToPostIDAfterLoading = nil
         anchorPostIDAfterLoading = nil
@@ -2741,8 +2659,7 @@ final class PostsPageViewController: ViewController {
 
         postsView.themeDidChange(theme)
 
-        // The banner's colors are baked in when it's created, so build a fresh one for the new
-        // theme.
+        // The banner's colors are baked in when it's created, so build a fresh one for the new theme.
         if minimizedDraftBanner != nil {
             setMinimizedDraftBarVisible(true)
         }
@@ -2767,9 +2684,7 @@ final class PostsPageViewController: ViewController {
         }
 
         if #available(iOS 26.0, *), LiquidGlass.isEnabled {
-            // Everything above leaves the bar at its opaque resting state; a scrolled page wants
-            // it transparent again with the title coloured for the content (as viewWillAppear
-            // does after a modal), rather than waiting for the next scroll event.
+            // Everything above leaves the bar at its opaque resting state; a scrolled page wants it transparent again with the title coloured for the content (as viewWillAppear does after a modal), rather than waiting for the next scroll event.
             postsView.syncNavigationBarScrollProgress()
         }
 
@@ -2781,8 +2696,7 @@ final class PostsPageViewController: ViewController {
         if #available(iOS 26.0, *), LiquidGlass.isEnabled, postsView.toolbar.isTranslucent {
             appearance.configureWithDefaultBackground()
         } else {
-            // Force opaque on iOS <26. Otherwise the toolbar renders
-            // translucent on iPad iOS 18 and post content bleeds through.
+            // Force opaque on iOS <26. Otherwise the toolbar renders translucent on iPad iOS 18 and post content bleeds through.
             postsView.toolbar.isTranslucent = false
             appearance.configureWithOpaqueBackground()
         }
@@ -2798,8 +2712,7 @@ final class PostsPageViewController: ViewController {
         postsView.toolbar.layoutIfNeeded()
 
         if #available(iOS 26.0, *) {
-            // iOS 26 toolbars ignore the opaque appearance (items get glass platters over a
-            // transparent bar), so paint the legacy background ourselves when glass is disabled.
+            // iOS 26 toolbars ignore the opaque appearance (items get glass platters over a transparent bar), so paint the legacy background ourselves when glass is disabled.
             postsView.toolbar.setLegacyOpaqueBackground(
                 color: LiquidGlass.isEnabled ? nil : Theme.defaultTheme()["backgroundColor"]
             )
@@ -2934,8 +2847,7 @@ final class PostsPageViewController: ViewController {
             .sink { [weak self] _ in self?.updateUserInterface() }
             .store(in: &cancellables)
 
-        // Entering or leaving the archives changes whether replying is possible, so refresh the
-        // compose button without waiting for a page load.
+        // Entering or leaving the archives changes whether replying is possible, so refresh the compose button without waiting for a page load.
         NotificationCenter.default.publisher(for: ForumsClient.archivesTimeframeDidChange)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateUserInterface() }
@@ -2968,8 +2880,7 @@ final class PostsPageViewController: ViewController {
         BannerToastView.setBottomInset(bannerBottomInset, in: view)
 
         if !hasLaidOutInWindow, view.window != nil {
-            // The margins just set only reach the scroll view's insets in the posts view's own
-            // layout pass, so run that now and the waiting work sees the real inset.
+            // The margins just set only reach the scroll view's insets in the posts view's own layout pass, so run that now and the waiting work sees the real inset.
             postsView.layoutIfNeeded()
             hasLaidOutInWindow = true
             let work = laidOutInWindowWork
@@ -2992,8 +2903,7 @@ final class PostsPageViewController: ViewController {
         super.viewWillAppear(animated)
 
         if #available(iOS 26.0, *), LiquidGlass.isEnabled {
-            // Style the bar before the push animates, not from `title`'s setter, which landed
-            // mid-transition and rebuilt the bar under the animating back button.
+            // Style the bar before the push animates, not from `title`'s setter, which landed mid-transition and rebuilt the bar under the animating back button.
             (navigationController as? NavigationController)?.resetBarToRestingState()
             // Reappearing over a scrolled page (e.g. after a modal) keeps the transparent bar.
             postsView.syncNavigationBarScrollProgress()
@@ -3006,14 +2916,10 @@ final class PostsPageViewController: ViewController {
         configureUserActivityIfPossible()
         postsView.tiltScrollManager.viewDidAppear()
 
-        // Claim first responder so this screen's key commands work without a tap on the web
-        // view. (The sidebar lists claim it as they appear, for undo, which otherwise leaves
-        // the thread out of the responder chain.)
+        // Claim first responder so this screen's key commands work without a tap on the web view. (The sidebar lists claim it as they appear, for undo, which otherwise leaves the thread out of the responder chain.)
         becomeFirstResponder()
 
-        // Surface any saved reply draft for this thread as a minimized draft banner, so drafts are
-        // discoverable instead of silently waiting behind the reply button. Done here rather than
-        // `viewDidLoad` so the banner's toolbar-clearing inset is measured from real layout.
+        // Surface any saved reply draft for this thread as a minimized draft banner, so drafts are discoverable instead of silently waiting behind the reply button. Done here rather than `viewDidLoad` so the banner's toolbar-clearing inset is measured from real layout.
         if !hasSurfacedSavedDraft {
             hasSurfacedSavedDraft = true
             if replyWorkspace == nil,
@@ -3035,8 +2941,7 @@ final class PostsPageViewController: ViewController {
         postsView.tiltScrollManager.viewWillDisappear()
         resignFirstResponder()
 
-        // `navigationController` is nil by `viewDidDisappear`, so grab it now for the
-        // leaving-with-a-draft prompt.
+        // `navigationController` is nil by `viewDidDisappear`, so grab it now for the leaving-with-a-draft prompt.
         if isMovingFromParent {
             departingNavigationController = navigationController
         }
@@ -3049,8 +2954,7 @@ final class PostsPageViewController: ViewController {
 
         userActivity = nil
 
-        // Leaving the thread with a draft in progress: offer the same save/delete choice as the
-        // compose sheet's Cancel button, from whatever screen we landed on.
+        // Leaving the thread with a draft in progress: offer the same save/delete choice as the compose sheet's Cancel button, from whatever screen we landed on.
         if isMovingFromParent, let workspace = replyWorkspace {
             quoteFetchTask?.cancel()
             replyWorkspace = nil
@@ -3121,15 +3025,12 @@ extension PostsPageViewController: RenderViewDelegate {
                 await renderView.scrollToFractionalOffsetThenWaitForPaint(fractionalOffset)
             }
         } else {
-            // A fraction at or above the top (an older build's restoration payload, say) means the
-            // top, where a fresh document already rests. Scrolling to it would put the page under the bars.
+            // A fraction at or above the top (an older build's restoration payload, say) means the top, where a fresh document already rests. Scrolling to it would put the page under the bars.
             scrollToFractionAfterLoading = nil
             scrollIntoPlace = nil
         }
 
-        // Posts are framed against the top inset for the bars, which the page only has once it is
-        // laid out in a window. A restoration render can finish first, and a scroll framed then
-        // (against no inset) leaves the top of the page under the bars once the real one arrives.
+        // Posts are framed against the top inset for the bars, which the page only has once it is laid out in a window. A restoration render can finish first, and a scroll framed then (against no inset) leaves the top of the page under the bars once the real one arrives.
         let generation = renderGeneration
         onceLaidOutInWindow { [weak self] in
             guard let self, self.renderGeneration == generation else { return }
@@ -3221,8 +3122,7 @@ extension PostsPageViewController: RenderViewDelegate {
         performanceTrace?.mark("render #\(renderGeneration): scrolled into place and revealed")
         dismissLoadingViewAfterRender()
 
-        // The bar sat at the opaque resting state while loading; if a restore is in flight,
-        // follow the offset it lands on.
+        // The bar sat at the opaque resting state while loading; if a restore is in flight, follow the offset it lands on.
         resyncNavigationBarScrollProgress()
 
         // Capture an initial anchor so backgrounding before any scroll still produces an anchored save.
@@ -3249,12 +3149,7 @@ extension PostsPageViewController: RenderViewDelegate {
             } else if let anchorID = anchorPostIDAfterLoading,
                       posts.contains(where: { $0.postID == anchorID })
             {
-                // Re-anchor to the same stable post on every tweet-settle so the viewport
-                // stays put as embeds reflow. We deliberately keep the staged anchor set
-                // (rather than clearing it after the first event) so later widget loads
-                // don't fall through to the drifting fraction fallback below. The staged
-                // target is abandoned in `cancelPendingScrollRestoration()` once the user
-                // begins dragging, so this never fights a user scroll.
+                // Re-anchor to the same stable post on every tweet-settle so the viewport stays put as embeds reflow. We deliberately keep the staged anchor set (rather than clearing it after the first event) so later widget loads don't fall through to the drifting fraction fallback below. The staged target is abandoned in `cancelPendingScrollRestoration()` once the user begins dragging, so this never fights a user scroll.
                 noteScrollSinceRender()
                 Task { [weak self] in
                     await self?.jumpToRestorationAnchor(identifiedBy: anchorID, waitingForPaint: false)

@@ -34,8 +34,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     var managedObjectContext: NSManagedObjectContext { return dataStore.mainManagedObjectContext }
     @FoilDefaultStorage(Settings.showAvatars) private var showAvatars
     @FoilDefaultStorage(Settings.enableCustomTitlePostLayout) private var showCustomTitles
-    /// Owned by `SceneDelegate`; set here so the existing AppDelegate-side helpers (theming
-    /// snapshots, login flow, etc.) keep working without each having to walk `connectedScenes`.
+    /// Owned by `SceneDelegate`; set here so the existing AppDelegate-side helpers (theming snapshots, login flow, etc.) keep working without each having to walk `connectedScenes`.
     var window: UIWindow?
     
     func application(_ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
@@ -79,8 +78,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
-    /// Called by `SceneDelegate` once its window exists. Installs either the logged-in root view
-    /// controller stack or the login screen as the window's root view controller.
+    /// Called by `SceneDelegate` once its window exists. Installs either the logged-in root view controller stack or the login screen as the window's root view controller.
     func installInitialRootViewController(in window: UIWindow) {
         if ForumsClient.shared.isLoggedIn {
             window.rootViewController = rootViewControllerStack.rootViewController
@@ -179,8 +177,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             cookieJar.deleteCookie(cookie)
         }
         UserDefaults.standard.removeSessionObjects()
-        // The scene-restoration fallback captured a location in the session we're ending;
-        // clearing it keeps the next login from launching into this one's last screen.
+        // The scene-restoration fallback captured a location in the session we're ending; clearing it keeps the next login from launching into this one's last screen.
         clearFallbackRestorationActivity()
         // A search query ID belongs to the session that made it, so it's dead weight now.
         LastSearchStore.clear()
@@ -206,8 +203,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         URLCache.shared.removeAllCachedResponses()
         ImagePipeline.shared.cache.removeAll()
 
-        // Clear WKWebView data (cache, localStorage, etc.) — but NOT cookies,
-        // which hold the forums login session.
+        // Clear WKWebView data (cache, localStorage, etc.) — but NOT cookies, which hold the forums login session.
         let webDataStore = WKWebsiteDataStore.default()
         var dataTypes = WKWebsiteDataStore.allWebsiteDataTypes()
         dataTypes.remove(WKWebsiteDataTypeCookies)
@@ -218,22 +214,21 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         PostsViewExternalStylesheetLoader.platinumIcons.clearCache()
     }
 
-    /// Clears all caches *and* deletes the Core Data store (cached forums, threads, posts).
-    /// Used by the Settings "Clear Cache" button; logout intentionally does not call this.
+    /// Clears all caches *and* deletes the Core Data store (cached forums, threads, posts). Used by the Settings "Clear Cache" button; logout intentionally does not call this.
     func emptyCacheAndResetStore() async {
         await emptyCache()
         OfferedPollToastStore.shared.removeAll()
 
-        // ForumsClient's background MOC retains objects tied to the old persistent store,
-        // so cycle its MOC around the reset — otherwise a subsequent save-notification
-        // merge tries to reach the deleted store and crashes.
+        // ForumsClient's background MOC retains objects tied to the old persistent store, so cycle its MOC around the reset — otherwise a subsequent save-notification merge tries to reach the deleted store and crashes.
         ForumsClient.shared.managedObjectContext = nil
         dataStore.deleteStoreAndReset()
         ForumsClient.shared.managedObjectContext = managedObjectContext
 
-        // These timestamps live in UserDefaults, so without this they outlive the data they
-        // describe and suppress refreshes of a now-empty store.
+        // These timestamps live in UserDefaults, so without this they outlive the data they describe and suppress refreshes of a now-empty store.
         RefreshMinder.sharedMinder.forgetEverything()
+
+        // Clearing the cache is what people reach for when a thread looks stuck, and endless scroll (switched on from the page picker, and not in Settings) hides the paging controls, so put paging back.
+        UserDefaults.standard.removeObject(forKey: Settings.endlessScrollPosts.key)
     }
 
     func calculateCacheSize() async -> Int64 {
@@ -307,8 +302,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         
         // Add a shortcut for favorited forums, in the order they appear in the list.
         let fetchRequest = ForumMetadata.makeFetchRequest()
-        // Skip favorites the site no longer lists: their shortcut would deep-link nowhere, and
-        // they'd eat one of the three slots below.
+        // Skip favorites the site no longer lists: their shortcut would deep-link nowhere, and they'd eat one of the three slots below.
         fetchRequest.predicate = NSPredicate(
             format: "favorite = YES AND %K >= 0", #keyPath(ForumMetadata.forum.index))
         fetchRequest.sortDescriptors = [NSSortDescriptor(key: "favoriteIndex", ascending: true)]
@@ -385,8 +379,7 @@ extension AppDelegate {
     }
 
     @objc private func archivesTimeframeDidChange(_ notification: Notification) {
-        // The archived timeframe changed, so every forum's cached threads are now for the wrong
-        // period. Forget them all so each reloads on next view (the visible list reloads itself).
+        // The archived timeframe changed, so every forum's cached threads are now for the wrong period. Forget them all so each reloads on next view (the visible list reloads itself).
         RefreshMinder.sharedMinder.forgetAllForums(in: managedObjectContext)
     }
 
