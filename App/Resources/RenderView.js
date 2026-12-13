@@ -1443,6 +1443,7 @@ Awful.unionFrameOfElements = function(elements) {
  @property {string} [spoiledImageURL] - A URL pointing to an image that's visible to the user.
  @property {InterestingLink} [spoiledLink] - A text link visible to the user.
  @property {InterestingLink} [spoiledVideo] - A video embed visible to the user.
+ @property {string} [userID] - The ID of the post's author, when the element is within a post header that carries a `userid-N` class.
  */
 
 /**
@@ -1460,7 +1461,7 @@ Awful.interestingElementsAtPoint = function(x, y) {
   const header = elementAtPoint.closest('header');
   if (header) {
     interesting.postContainerElement = 'header';
-    const userClass = [...header.classList].find(x => x.startsWith("userid-"))
+    const userClass = [...header.classList].find(x => x.startsWith("userid-"));
     interesting.userID = userClass?.split("-")[1];
   } else if (elementAtPoint.closest('section.postbody')) {
     interesting.postContainerElement = 'postbody';

@@ -651,10 +651,7 @@ private func downloadImage(_ url: URL, completion: @escaping (DecodedImage) -> V
     }
     
     let progress = Progress(totalUnitCount: 2)
-    
-    var request = URLRequest(url: url)
-    request.addValue("image/*", forHTTPHeaderField: "Accept")
-    
+
     // Handle special case of attachment which may be already cached and may require login
     if url.scheme == AttachmentSchemeHandler.scheme {
         let task = Task {
@@ -674,7 +671,10 @@ private func downloadImage(_ url: URL, completion: @escaping (DecodedImage) -> V
         progress.cancellationHandler = { task.cancel() }
         return progress
     }
-    
+
+    var request = URLRequest(url: url)
+    request.addValue("image/*", forHTTPHeaderField: "Accept")
+
     let task = URLSession.shared.dataTask(with: request, completionHandler: { (data: Data?, response: URLResponse?, error: Error?) in
         progress.completedUnitCount += 1
         

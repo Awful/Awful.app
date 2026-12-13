@@ -17,7 +17,9 @@ private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: 
 final class ProfileViewController: ViewController {
     
     private var didFetchProfile = false
-    
+
+    @FoilDefaultStorage(Settings.enableHaptics) private var enableHaptics
+
     private lazy var renderView: RenderView = {
         let renderView = RenderView()
         renderView.delegate = self
@@ -180,6 +182,10 @@ final class ProfileViewController: ViewController {
     
     @objc private func didLongPressOnProfileView(_ sender: UILongPressGestureRecognizer) {
         guard sender.state == .began else { return }
+
+        if enableHaptics {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
 
         presentInterestingElementsMenu(at: sender.location(in: renderView))
     }

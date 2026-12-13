@@ -564,32 +564,34 @@ final class URLMenuPresenter: NSObject {
         menuPresenter.present(fromViewController: presenter, fromRect: sourceRect, inView: sourceView, style: style)
     }
     
-    /// Presents whatever menu suits the elements. A long press (`.actionSheet`) on an image that isn't a link opens the image viewer with no menu, as iOS always has; a right-click (`.contextMenu`) gets a menu for it instead.
+    /// Presents whatever menu suits the elements. A long press (`.actionSheet`) on a post author's avatar opens their profile; on any other image that isn't a link it opens the image viewer with no menu, as iOS always has. A right-click (`.contextMenu`) gets a menu for the image instead, avatars included.
     class func presentInterestingElements(_ elements: [RenderView.InterestingElement], from presentingViewController: UIViewController, renderView: RenderView, style: Style = .actionSheet) -> Bool {
         var imageFrame: CGRect?
         var imageURL: URL?
         var smilie: PostedSmilie?
-        
-        for case let .avatar(userID: userID) in elements {
-            let postsPageViewController = presentingViewController as? PostsPageViewController
-            
-            let user = postsPageViewController?
-                .posts
-                .first { $0.author?.userID == userID }?
-                .author
-            
-            if let user {
-                presentingViewController.present(
-                    ProfileViewController(
-                        user: user
-                    ).enclosingNavigationController,
-                    animated: true,
-                    completion: nil
-                )
-                return true
+
+        if case .actionSheet = style {
+            for case let .avatar(userID: userID) in elements {
+                let postsPageViewController = presentingViewController as? PostsPageViewController
+
+                let user = postsPageViewController?
+                    .posts
+                    .first { $0.author?.userID == userID }?
+                    .author
+
+                if let user {
+                    presentingViewController.present(
+                        ProfileViewController(
+                            user: user
+                        ).enclosingNavigationController,
+                        animated: true,
+                        completion: nil
+                    )
+                    return true
+                }
             }
         }
-        
+
         for case let .spoiledImage(title: title, url: url, frame: frame, location: location) in elements {
             if case .postbody? = location {
                 smilie = PostedSmilie(title: title, url: url)
