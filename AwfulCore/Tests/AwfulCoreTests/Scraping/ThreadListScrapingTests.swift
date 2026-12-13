@@ -3,6 +3,7 @@
 //  Copyright 2013 Awful Contributors. CC BY-NC-SA 3.0 US https://github.com/Awful/Awful.app
 
 @testable import AwfulCore
+import HTMLReader
 import XCTest
 
 final class ThreadListScrapingTests: XCTestCase {
@@ -187,4 +188,35 @@ final class ThreadListScrapingTests: XCTestCase {
         XCTAssertEqual(last.title, "State of the Forums - July 2021 [From Dec 9, 2022]")
         XCTAssertEqual(last.authorUsername, "Jeffrey of YOSPOS")
     }
+
+    func testClosedStickyWithoutTitleStickyClass() throws {
+        // Current markup: a closed sticky's title cell has `sticky_closed` but not `title_sticky`.
+        let result = try ThreadListScrapeResult(HTMLDocument(string: threadListHTML(titleClasses: [
+            "title title_sticky",
+            "title sticky_closed",
+            "title",
+        ])), url: nil)
+        XCTAssertEqual(result.threads.map(\.isSticky), [true, true, false])
+    }
+}
+
+func threadListHTML(titleClasses: [String]) -> String {
+    let rows = titleClasses.enumerated().map { i, titleClass in
+        """
+        <tr class="thread" id="thread\(1000 + i)">
+        <td class="star"></td>
+        <td class="\(titleClass)"><div class="title_inner"><div class="info">
+        <a href="showthread.php?threadid=\(1000 + i)" class="thread_title">Thread \(i)</a>
+        </div></div></td>
+        <td class="author"><a href="member.php?action=getinfo&amp;userid=\(2000 + i)">poster\(i)</a></td>
+        <td class="replies"><a href="#">0</a></td>
+        <td class="lastpost"><div class="date">12:39 Jun 9, 2023</div><a class="author" href="#">poster\(i)</a></td>
+        </tr>
+        """
+    }
+    return """
+        <body data-forum="219"><table id="forum"><tbody>
+        \(rows.joined(separator: "\n"))
+        </tbody></table></body>
+        """
 }

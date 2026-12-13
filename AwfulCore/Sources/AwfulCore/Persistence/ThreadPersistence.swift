@@ -86,6 +86,9 @@ internal extension ThreadListScrapeResult {
             if raw.isSticky {
                 if stickyIndex != Int(thread.stickyIndex) { thread.stickyIndex = Int32(stickyIndex) }
                 stickyIndex += 1
+            } else if thread.stickyIndex != 0 {
+                // A thread that is no longer sticky would otherwise stay pinned at the top.
+                thread.stickyIndex = 0
             }
 
             threads.append(thread)

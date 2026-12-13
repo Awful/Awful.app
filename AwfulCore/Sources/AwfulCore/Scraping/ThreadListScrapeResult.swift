@@ -205,7 +205,8 @@ private extension ThreadListScrapeResult.Thread {
 
         let titleCell = html.firstNode(matchingParsedSelector: .cached("td.title"))
 
-        isSticky = titleCell?.hasClass("title_sticky") ?? false
+        // Closed stickies can be marked with only `sticky_closed`, without `title_sticky`.
+        isSticky = titleCell.map { $0.hasClass("title_sticky") || $0.hasClass("sticky_closed") } ?? false
 
         let lastSeen = titleCell?.firstNode(matchingParsedSelector: .cached("div.lastseen"))
 

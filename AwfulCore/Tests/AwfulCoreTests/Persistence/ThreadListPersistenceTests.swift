@@ -4,6 +4,7 @@
 
 @testable import AwfulCore
 import CoreData
+import HTMLReader
 import XCTest
 
 final class ThreadListPersistenceTests: XCTestCase {
@@ -45,5 +46,18 @@ final class ThreadListPersistenceTests: XCTestCase {
         try scrapeThreadList(named: "forumdisplay-sad")
         let threads = fetchThreads()
         XCTAssertEqual(threads.count, 18)
+    }
+
+    func testUnstuckThreadLosesStickyIndex() throws {
+        let stuck = try ThreadListScrapeResult(HTMLDocument(string: threadListHTML(titleClasses: ["title sticky_closed", "title"])), url: nil)
+        _ = try stuck.upsert(into: context)
+        let sticky = try XCTUnwrap(fetchThreads().first { $0.threadID == "1000" })
+        XCTAssertTrue(sticky.sticky)
+        XCTAssertLessThan(sticky.stickyIndex, 0)
+
+        let unstuck = try ThreadListScrapeResult(HTMLDocument(string: threadListHTML(titleClasses: ["title", "title"])), url: nil)
+        _ = try unstuck.upsert(into: context)
+        XCTAssertFalse(sticky.sticky)
+        XCTAssertEqual(sticky.stickyIndex, 0)
     }
 }
