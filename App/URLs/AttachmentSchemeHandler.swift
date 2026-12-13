@@ -36,7 +36,7 @@ final class AttachmentSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private static let profilePicturePathPrefix = "userpic/"
 
-    final class CachedAttachment {
+    final class CachedAttachment: Sendable {
         let data: Data
         let mimeType: String
         init(data: Data, mimeType: String) {
@@ -55,6 +55,20 @@ final class AttachmentSchemeHandler: NSObject, WKURLSchemeHandler {
 
     /// Live scheme tasks. WebKit calls `start`/`stop` on the main thread; a task absent here has been stopped (or finished) and must not be called back, as that raises an Objective-C exception.
     private var liveTasks: Set<ObjectIdentifier> = []
+    
+    /// Returns the attachment from the URL validating that it has a numeric ID or throws URLError.
+    static func attachment(url: URL) async throws -> CachedAttachment {
+        let path = url.path.dropFirst()
+        let isProfilePicture = path.hasPrefix(Self.profilePicturePathPrefix)
+        let id = String(isProfilePicture ? path.dropFirst(Self.profilePicturePathPrefix.count) : path)
+        // Digits only, so the authenticated session can only ever be pointed at attachment.php?attachmentid=N or userpic.php?userid=N.
+        guard !id.isEmpty, id.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            throw URLError(.badURL)
+        }
+        return isProfilePicture
+            ? try await Self.profilePicture(userID: id)
+            : try await Self.attachment(id: id)
+    }
 
     func webView(_ webView: WKWebView, start schemeTask: WKURLSchemeTask) {
         let key = ObjectIdentifier(schemeTask)
@@ -62,18 +76,8 @@ final class AttachmentSchemeHandler: NSObject, WKURLSchemeHandler {
         Task { @MainActor in
             do {
                 guard let url = schemeTask.request.url else { throw URLError(.badURL) }
-                let path = url.path.dropFirst()
-                let isProfilePicture = path.hasPrefix(Self.profilePicturePathPrefix)
-                let id = String(isProfilePicture ? path.dropFirst(Self.profilePicturePathPrefix.count) : path)
-                // Digits only, so the authenticated session can only ever be pointed at attachment.php?attachmentid=N or userpic.php?userid=N.
-                guard !id.isEmpty, id.allSatisfy({ $0.isASCII && $0.isNumber }) else {
-                    throw URLError(.badURL)
-                }
-
-                let attachment = isProfilePicture
-                    ? try await Self.profilePicture(userID: id)
-                    : try await Self.attachment(id: id)
-
+                let attachment = try await Self.attachment(url: url)
+                
                 guard self.liveTasks.remove(key) != nil else { return }
                 let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: [
                     "Content-Type": attachment.mimeType,

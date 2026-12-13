@@ -87,6 +87,13 @@ final class ProfileViewController: ViewController {
         renderView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         renderView.scrollView.contentInsetAdjustmentBehavior = .never
         renderView.scrollView.delegate = self
+        
+        let longPress = UILongPressGestureRecognizer(
+            target: self,
+            action: #selector(didLongPressOnProfileView)
+        )
+        longPress.delegate = self
+        renderView.addGestureRecognizer(longPress)
     }
     
     override func themeDidChange() {
@@ -169,6 +176,36 @@ final class ProfileViewController: ViewController {
     
     required init(coder: NSCoder) {
         fatalError("NSCoding is not supported")
+    }
+    
+    @objc private func didLongPressOnProfileView(_ sender: UILongPressGestureRecognizer) {
+        guard sender.state == .began else { return }
+
+        presentInterestingElementsMenu(at: sender.location(in: renderView))
+    }
+    
+    private func presentInterestingElementsMenu(
+        at location: CGPoint,
+        style: URLMenuPresenter.Style = .actionSheet
+    ) {
+        Task {
+            let elements = await renderView.interestingElements(at: location)
+            _ = URLMenuPresenter.presentInterestingElements(
+                elements,
+                from: self,
+                renderView: self.renderView,
+                style: style
+            )
+        }
+    }
+}
+
+extension ProfileViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        return true
     }
 }
 

@@ -1457,8 +1457,11 @@ Awful.interestingElementsAtPoint = function(x, y) {
     return interesting;
   }
 
-  if (elementAtPoint.closest('header')) {
+  const header = elementAtPoint.closest('header');
+  if (header) {
     interesting.postContainerElement = 'header';
+    const userClass = [...header.classList].find(x => x.startsWith("userid-"))
+    interesting.userID = userClass?.split("-")[1];
   } else if (elementAtPoint.closest('section.postbody')) {
     interesting.postContainerElement = 'postbody';
   } else if (elementAtPoint.closest('footer')) {

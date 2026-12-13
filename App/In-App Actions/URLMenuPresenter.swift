@@ -569,6 +569,27 @@ final class URLMenuPresenter: NSObject {
         var imageFrame: CGRect?
         var imageURL: URL?
         var smilie: PostedSmilie?
+        
+        for case let .avatar(userID: userID) in elements {
+            let postsPageViewController = presentingViewController as? PostsPageViewController
+            
+            let user = postsPageViewController?
+                .posts
+                .first { $0.author?.userID == userID }?
+                .author
+            
+            if let user {
+                presentingViewController.present(
+                    ProfileViewController(
+                        user: user
+                    ).enclosingNavigationController,
+                    animated: true,
+                    completion: nil
+                )
+                return true
+            }
+        }
+        
         for case let .spoiledImage(title: title, url: url, frame: frame, location: location) in elements {
             if case .postbody? = location {
                 smilie = PostedSmilie(title: title, url: url)
